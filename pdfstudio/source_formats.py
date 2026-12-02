@@ -9,6 +9,7 @@ import re
 import unicodedata
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from .images import IMAGE_EXTENSIONS
 
 MAX_TEXT_BYTES = 8 * 1024 * 1024
 AUTO_PDF_BYTES = 512 * 1024
@@ -232,8 +233,10 @@ class Source:
 
 def read_source(data, name, *, force=False, encoding="", assets=None):
     suffix = Path(name).suffix.lower()
-    if suffix in OFFICE_EXTENSIONS | {".pdf", ".png", ".jpg", ".jpeg"}:
+    if suffix in OFFICE_EXTENSIONS | IMAGE_EXTENSIONS | {".pdf"}:
         return None
+    if suffix in {'.heic', '.heif', '.hif'}:
+        raise ValueError('HEIC/HEIF is not supported yet. Export this image as JPEG, PNG, or WebP first.')
     if suffix in BINARY_EXTENSIONS or data.startswith((b"MZ", b"PK\x03\x04", b"7z\xbc\xaf")):
         raise ValueError("This file type is not supported. Other files in the batch can still open.")
     text, detected = decode_text(data, force=force, encoding=encoding)

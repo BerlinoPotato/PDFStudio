@@ -1,0 +1,230 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>HTML editor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",sans-serif;color:#193747;background:#f0f4f6;height:100vh;display:flex;flex-direction:column}
+header,nav,footer{display:flex;align-items:center;gap:8px;padding:8px 14px;flex-wrap:wrap}header{background:#203e58;color:white}header strong{margin-right:auto}header small{color:#c5dadd}
+nav{background:#fff;border-bottom:1px solid #c2ced5}button,input,select,textarea{font:inherit;color:inherit}button,select,input,textarea{background:white;border:1px solid #a5b4bf;border-radius:5px;padding:4px 8px}
+button{cursor:pointer}button:hover{background:#e2f0f2}button:disabled{opacity:.45;cursor:default}header button{color:#193747}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #4295ac}
+main{display:grid;grid-template-columns:minmax(0,1fr) 255px;min-height:0;flex:1}iframe{width:100%;height:100%;border:0;background:white}aside{border-left:1px solid #c2ced5;padding:16px;overflow:auto}h2{font-size:15px;margin:0 0 10px}
+fieldset{border:0;border-top:1px solid #c4d2da;margin:14px 0;padding:10px 0 0}legend{padding:0 6px 0 0;font-weight:650}label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:5px 0}
+textarea{width:100%;resize:vertical}input[type=text]{width:90px}input[type=number]{width:65px}input[type=color]{padding:2px;width:40px;height:30px}.row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+footer{border-top:1px solid #c2ced5;padding-block:5px}#selection{font-weight:600}#status{margin-right:auto}#src{max-width:320px}#element{max-width:210px}
+</style></head>
+<body><header><strong id="name">Working copy</strong><small id="version"></small><button id="preview">Preview</button><button id="save">Save</button></header>
+<nav aria-label="Source and history"><label>Source <select id="src"></select></label><button id="open">Open source</button><button id="undo">Undo</button><button id="redo">Redo</button></nav>
+<main><iframe title="Script-disabled page layout" id="canvas" sandbox="allow-same-origin" srcdoc="<!doctype html><meta charset=utf-8><body></body>"></iframe>
+<aside><h2>Selected element</h2><select id="element" aria-label="Select source element"></select>
+<fieldset id="options"><legend>Text</legend><select id="runs" aria-label="Text segment"></select><textarea id="words" rows="3" aria-label="Edit selected text"></textarea>
+<small>Select words in the text box to format them.</small><div class="row"><button id="apply">Apply text</button><button id="bold" aria-label="Bold"><b>B</b></button><button id="italic" aria-label="Italic"><i>I</i></button></div>
+<label>Size (px) <input id="size" type="number" min="1" max="999" value="16"></label>
+<label>Block <select id="heading"><option value="">Choose</option><option value="p">Paragraph</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option><option value="h4">Heading 4</option><option value="h5">Heading 5</option><option value="h6">Heading 6</option></select></label>
+<div class="row"><button id="ul">Bullets</button><button id="ol">Numbers</button><button id="pill">Insert pill</button></div></fieldset>
+<fieldset id="colors"><legend>Color</legend>
+<label>Apply to <select id="property"><option value="color">Text</option><option value="background-color">Background</option></select></label>
+<label>Preset <select id="preset"><option value="">Custom</option></select></label><label>Color map <input id="map" type="color"></label><label>Hex <input id="hex" type="text" maxlength="7" spellcheck="false"></label></fieldset>
+<fieldset id="position"><legend>Move</legend><div class="row"><button id="left" aria-label="Move left">←</button><button id="up" aria-label="Move up">↑</button><button id="down" aria-label="Move down">↓</button><button id="right" aria-label="Move right">→</button></div><small>Drag in the page or use Alt + arrow keys.</small></fieldset>
+</aside></main><footer><span id="status" role="status">Opening working copy…</span><small id="selection"></small></footer>
+<script src="/model.js"></script><script>
+'use strict';
+const $ = id=>document.getElementById(id);
+const frame=$('canvas'), post = m=>chrome.webview.postMessage(m);
+let model, baseline='', file='', entry=false, selected=null, activeElement, mapped, sheetText=[], draft=false, lastDirty=false, pending=false;
+let revision=0;
+const palette = {Mint:'#def1ed',Forest:'#164c42',Sky:'#dce9ff',Navy:'#1f4080',Lilac:'#f1e1f0',Plum:'#602855',Gold:'#f5c842',Coral:'#f48674',Crimson:'#ad2146',Teal:'#167d80',White:'#ffffff',Ink:'#172d44'};
+for(const [name,value] of Object.entries(palette)) $('preset').add(new Option(name,value));
+function status(s){$('status').textContent=s}
+function dirty(){return draft || (model && model.source!==baseline)}
+function setDirty(){const now=Boolean(dirty()); if(lastDirty!==now){post({type:'dirty',value:now});lastDirty=now} $('save').disabled=!now || pending}
+function select(id){
+  selected=id; activeElement=null;
+  for(const el of frame.contentDocument.body.querySelectorAll('*')) if(mapped.get(el)===id){activeElement=el;break}
+  const n=model.nodes.get(id);
+  for(const name of ['options','colors','position']) $(name).disabled=!n;
+  const d=frame.contentDocument;
+  if(d.defaultView.CSS?.highlights){const range=new Range(); if(activeElement) range.selectNodeContents(activeElement); d.defaultView.CSS.highlights.set('studio',new d.defaultView.Highlight(...(activeElement?[range]:[])))}
+  if(n && activeElement){
+    const styles=d.defaultView.getComputedStyle(activeElement);
+    $('bold').setAttribute('aria-pressed',String(Number(styles.fontWeight)>=600 || styles.fontWeight==='bold'));
+    $('italic').setAttribute('aria-pressed',String(styles.fontStyle==='italic'));
+    $('size').value=Math.round(parseFloat(styles.fontSize))||16;
+    $('element').value=String(id);
+    const absolute=styles.position==='absolute'; $('left').disabled=$('right').disabled=!absolute;
+    $('runs').replaceChildren();model.runs(n).forEach((run,i)=>$('runs').add(new Option('Text '+(i+1),i)));
+    $('runs').hidden=$('runs').length<2;
+    const editable=Boolean($('runs').length || (!n.childNodes.length && n.sourceCodeLocation.endTag));
+    $('words').disabled=$('apply').disabled=!editable;
+    $('words').value=model.runs(n)[0]?.value || '';
+    $('selection').textContent='<'+n.tagName+'>';syncColor();
+  }else{$('words').value='';$('selection').textContent=''}
+  draft=false;setDirty();
+}
+function rgbHex(css,fallback){
+  const match=css.match(/^[\w]+\((\d+)[, ]+\s*(\d+)[, ]+\s*(\d+)(?:,\s*([\d.]+))?\)$/);
+  if(!match || match[4]==='0')return fallback;
+  return '#'+match.slice(1,4).map(v=>Number(v).toString(16).padStart(2,'0')).join('');
+}
+function syncColor(){
+  const key=$('property').value;
+  const value=rgbHex(frame.contentWindow.getComputedStyle(activeElement).getPropertyValue(key),key==='color'?'#000000':'#ffffff');
+  $('map').value=$('hex').value=value;$('preset').value=Object.values(palette).includes(value)?value:'';
+}
+function applyDraft(target=selected){
+  if(!draft)return target;
+  const moved=model.text(selected,Number($('runs').value)||0,$('words').value,target);draft=false;return moved;
+}
+function draw(id=selected){
+  if(!model || !frame.contentDocument?.body)return;
+  const d=frame.contentDocument;
+  model.overridePriority=[...sheetText,...model.css].some(css=>/!\s*important/i.test(css));
+  const {content,map}=model.project(d);mapped=map;
+  d.head.replaceChildren();
+  for(const css of [...sheetText,...model.css,'::highlight(studio){background-color:#c0ede9;color:#153d49}']){
+    const style=d.createElement('style');style.textContent=css;d.head.append(style);
+  }
+  d.body.replaceChildren(content);
+  const fragmentOpts=[...model.fragments];$('src').replaceChildren(new Option(file,'current'));
+  if(!entry)$('src').add(new Option('Return to entry','entry'));
+  for(const ref of fragmentOpts)$('src').add(new Option(ref,'fragment:'+ref));
+  $('open').disabled=$('src').length===1;
+  $('element').replaceChildren();
+  for(const [key,n] of model.nodes){
+    const text=(model.runs(n)[0]?.value || '').trim().slice(0,40);
+    $('element').add(new Option('<'+n.tagName+'> '+text,key));
+  }
+  const first=[...model.nodes].find(([,n])=>model.runs(n).length);
+  select(model.nodes.has(id)?id:first?.[0]??model.nodes.keys().next().value);
+  $('undo').disabled=!model.past.length;$('redo').disabled=!model.future.length;
+}
+function choose(id){
+  if(pending)return;
+  try {draw(applyDraft(id));}catch(e){status(e.message)}
+}
+function commit(fn){if(pending)return;try{applyDraft();const id=fn(); draw(Number.isInteger(id)?id:selected);status('Editing '+file)}catch(e){status(e.message);setDirty()}}
+function format(name,value){
+  const box=$('words'), from=box.selectionStart,to=box.selectionEnd;
+  if(!box.disabled && from<to)return model.rangeStyle(selected,Number($('runs').value)||0,from,to,name,value);
+  return model.style(selected,name,value);
+}
+function move(dir){
+  if(!activeElement)return;
+  const computed=frame.contentWindow.getComputedStyle(activeElement);
+  if(computed.position!=='absolute'){
+    if(dir==='left'||dir==='right')throw Error('Flow blocks move up or down.');
+    return model.move(selected,dir==='up'?-1:1);
+  }
+  positionAt(selected,activeElement,dir==='left'?-8:dir==='right'?8:0,dir==='up'?-8:dir==='down'?8:0);
+}
+function positionAt(id,element,dx,dy){
+  const parent=element.offsetParent;
+  if(!parent)throw Error('Choose a positioned object inside a visible container.');
+  const css=frame.contentWindow.getComputedStyle(element);
+  const clamp=(v,max)=>Math.round(Math.max(0,Math.min(v,max)));
+  const left=clamp(element.offsetLeft+dx,parent.clientWidth-element.offsetWidth)-(parseFloat(css.marginLeft)||0);
+  const top=clamp(element.offsetTop+dy,parent.clientHeight-element.offsetHeight)-(parseFloat(css.marginTop)||0);
+  model.styles(id,{left:Math.round(left)+'px',top:Math.round(top)+'px',right:'auto',bottom:'auto'});
+  return id;
+}
+function keys(e){
+  const dir={ArrowLeft:'left',ArrowUp:'up',ArrowDown:'down',ArrowRight:'right'}[e.key];
+  if(e.altKey && dir){e.preventDefault();commit(()=>move(dir))}
+  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s'){e.preventDefault();save()}
+}
+let wiredDocument;
+function wireFrame(){
+  const d=frame.contentDocument;
+  if(!d?.body || wiredDocument===d)return;
+  wiredDocument=d;
+  let drag=null, skipClick=false;
+  const mappedAncestor=(el,match)=>{
+    while(el && (!mapped?.has(el) || !match(el,model.nodes.get(mapped.get(el)))))el=el.parentElement;
+    return el;
+  };
+  d.addEventListener('dragstart',e=>e.preventDefault());
+  d.addEventListener('pointerdown',e=>{
+    if(e.button!==0)return;
+    const el=mappedAncestor(e.target,(el,n)=>model.movable(n)||frame.contentWindow.getComputedStyle(el).position==='absolute');
+    if(!el || !['mouse','touch','pen'].includes(e.pointerType))return;
+    drag={el,id:mapped.get(el),pointer:e.pointerId,x:e.clientX,y:e.clientY,active:false,absolute:frame.contentWindow.getComputedStyle(el).position==='absolute'};
+  });
+  d.addEventListener('pointermove',e=>{
+    if(!drag || e.pointerId!==drag.pointer)return;
+    const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+    if(!drag.active && Math.hypot(dx,dy)<5)return;
+    if(!drag.active){
+      drag.active=true;drag.el.setPointerCapture(e.pointerId);d.getSelection().removeAllRanges();
+      drag.hint=d.createElement('div');
+      drag.hint.style.cssText='position:fixed!important;pointer-events:none!important;z-index:2147483647!important;border:2px solid #147782!important;background:#54b4bb33!important;box-sizing:border-box!important;';
+      d.body.append(drag.hint);
+    }
+    const target=mappedAncestor(d.elementFromPoint(e.clientX,e.clientY),(el,n)=>n.parentNode===model.require(drag.id).parentNode && model.movable(n));
+    drag.target=target?mapped.get(target):null;
+    const rect=(drag.absolute?drag.el:target||drag.el).getBoundingClientRect();
+    Object.assign(drag.hint.style,{left:(rect.left+(drag.absolute?dx:0))+'px',top:(rect.top+(drag.absolute?dy:0))+'px',width:rect.width+'px',height:rect.height+'px'});
+  });
+  d.addEventListener('pointerup',e=>{
+    if(!drag || drag.pointer!==e.pointerId)return;
+    const done=drag;drag=null;done.hint?.remove();
+    if(!done.active)return;
+    skipClick=true;setTimeout(()=>{skipClick=false},0);
+    if(draft){commit(()=>{});status('Text applied. Drag the element again.');return}
+    commit(()=>{
+      if(done.absolute)return positionAt(done.id,done.el,e.clientX-done.x,e.clientY-done.y);
+      if(done.target==null)throw Error('Drop on a block in the same container.');
+      return model.moveTo(done.id,done.target);
+    });
+  });
+  d.addEventListener('pointercancel',()=>{drag?.hint?.remove();drag=null});
+  d.addEventListener('click',e=>{
+    e.preventDefault();if(skipClick)return;
+    const el=mappedAncestor(e.target,()=>true);
+    if(el)choose(mapped.get(el));
+  });
+  d.addEventListener('keydown',keys);draw();
+}
+frame.addEventListener('load',wireFrame);wireFrame();
+document.addEventListener('keydown',keys);
+$('element').onchange=()=>choose(Number($('element').value));
+$('words').oninput=()=>{draft=true;setDirty()};
+$('runs').onchange=()=>{
+  const index=Number($('runs').value);
+  // Finish an in-progress segment before switching away from it.
+  if(draft){$('runs').value=String(lastRun);applyDraft();$('runs').value=String(index)}
+  $('words').value=model.runs(model.require(selected))[index]?.value||'';lastRun=index;setDirty();
+};
+let lastRun=0;
+$('words').onfocus=()=>{lastRun=Number($('runs').value)||0};
+$('apply').onclick=()=>commit(()=>{});
+$('bold').onclick=()=>commit(()=>format('font-weight',$('bold').getAttribute('aria-pressed')==='true'?'normal':'bold'));
+$('italic').onclick=()=>commit(()=>format('font-style',$('italic').getAttribute('aria-pressed')==='true'?'normal':'italic'));
+$('size').onchange=()=>commit(()=>format('font-size',$('size').value+'px'));
+$('heading').onchange=()=>{const tag=$('heading').value;$('heading').value='';commit(()=>model.heading(selected,tag))};
+for(const tag of ['ol','ul']) $(tag).onclick=()=>commit(()=>{model.list(selected,tag);return selected+8});
+$('pill').onclick=()=>commit(()=>model.pill(selected));
+for(const dir of ['left','up','down','right']) $(dir).onclick=()=>commit(()=>move(dir));
+$('property').onchange=()=>{if(activeElement)syncColor()};
+for(const name of ['preset','hex','map']) $(name).onchange=()=>{
+  const val=$(name).value.replace(/^#/,''); if(!/^[0-9a-f]{6}$/i.test(val)){status('Enter a six-digit hex color.');return}
+  commit(()=>format($('property').value,'#'+val.toLowerCase()));
+};
+$('undo').onclick=()=>commit(()=>model.undo());$('redo').onclick=()=>commit(()=>model.redo());
+function busy(value){pending=value;for(const el of document.querySelectorAll('main,nav,header'))el.inert=value;}
+function sendAction(type,more={}){
+  if(pending || !model)return;
+  try{applyDraft();busy(true);setDirty();post({type,source:model.source,dirty:Boolean(dirty()),...more})}
+  catch(e){busy(false);status(e.message);setDirty()}
+}
+function save(){sendAction('save')}
+$('save').onclick=save;$('preview').onclick=()=>sendAction('preview');
+$('open').onclick=()=>{if($('src').value!=='current')sendAction('open',{target:$('src').value,baseUrl:model.baseUrl})};
+chrome.webview.addEventListener('message',({data:m})=>{
+  if(m.type!=='sheets')busy(false);
+  if(m.type==='load'){
+    revision++; model=new HtmlEdit.EditSource(m.source,m.documentUrl,!m.entry);baseline=m.source;file=m.name;entry=m.entry;selected=null;draft=false;sheetText=[];
+    $('name').textContent=file;$('version').textContent=m.version;draw();status('Choose an element to edit.');
+    if(model.stylesheets.length)post({type:'sheets',revision,refs:model.stylesheets.slice(0,32)});
+  }else if(m.type==='sheets' && m.revision===revision){sheetText=m.css;if(!draft)draw()}
+  else if(m.type==='saved'){baseline=m.source;draw();status('Saved '+file)}
+  else if(m.type==='error'){status(m.message)}
+  setDirty();
+});
+post({type:'ready'});
+</script></body></html>

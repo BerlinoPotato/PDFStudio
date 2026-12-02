@@ -8,7 +8,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-import fitz
+from . import pdf_backend as fitz
 
 from .storage import Workspace, app_root
 

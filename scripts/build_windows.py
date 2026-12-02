@@ -6,6 +6,8 @@ import os
 import subprocess
 import shutil
 import sys
+import json
+from runtime_payload import copy_runtime
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root))
@@ -18,13 +20,14 @@ missing_modules = [name for name in ("webview", "pythonnet", "clr_loader", "mark
 if missing_modules:
     raise SystemExit("Desktop build dependencies are missing from this Python environment: " + ", ".join(missing_modules) + ". Install requirements-dev.txt or use the prepared desktop build environment.")
 bundle = args.output_dir.resolve() / "PDFStudio"
+subprocess.run([sys.executable, str(root / "scripts/build_native_host.py")], cwd=root, check=True)
 required = [root / "web/dist/index.html", root / "web/dist/branding/pdfstudio.ico", root / "vendor/fonts/Sarabun-Regular.ttf", root / "vendor/libreoffice/program/soffice.com", root / "web/dist/vendor/ocr/lang/eng.traineddata.gz", root / "web/dist/vendor/ocr/lang/tha.traineddata.gz", root / "vendor/prerequisites/webview2.json"]
 missing = [str(p.relative_to(root)) for p in required if not p.exists()]
 if missing:
     raise SystemExit("Prepare the UI and offline assets first. Missing: " + ", ".join(missing))
 command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed", "--name", "PDFStudio", "--collect-all", "pymupdf"]
 command += ["--collect-all", "webview", "--collect-all", "pythonnet", "--collect-all", "clr_loader"]
-command += ["--collect-all", "markdown"]
+command += ["--collect-all", "markdown", "--hidden-import", "PIL._imaging"]
 command += ["--hidden-import", "webview.platforms.winforms", "--hidden-import", "webview.platforms.edgechromium", "--hidden-import", "webview.platforms.win32"]
 command += ["--icon", str(root / "web/dist/branding/pdfstudio.ico")]
 from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct
@@ -38,7 +41,9 @@ command += ["--distpath", str(args.output_dir.resolve())]
 # These optional analysis/CLI dependencies are not used by this application's engine.
 for module in ("pandas", "pytest", "matplotlib", "IPython"):
     command += ["--exclude-module", module]
-for source, target in [("web/dist", "web/dist"), ("vendor/fonts", "vendor/fonts"), ("vendor/libreoffice", "vendor/libreoffice"), ("vendor/licenses", "vendor/licenses"), ("vendor/prerequisites", "vendor/prerequisites")]:
+for source, target in [("vendor/native-host", "vendor/native-host"), ("web/dist", "web/dist"), ("vendor/fonts", "vendor/fonts"), ("vendor/libreoffice", "vendor/libreoffice"), ("vendor/licenses", "vendor/licenses"), ("vendor/prerequisites", "vendor/prerequisites")]:
+    if source == "vendor/libreoffice":
+        continue  # Filter the runtime after freezing, for both fresh and reused builds.
     if args.reuse_runtime_from and source in {"vendor/fonts", "vendor/libreoffice"}:
         if not (args.reuse_runtime_from / "_internal" / source).is_dir():
             raise SystemExit("The existing bundle does not contain " + source)
@@ -46,6 +51,8 @@ for source, target in [("web/dist", "web/dist"), ("vendor/fonts", "vendor/fonts"
     command += ["--add-data", str(root / source) + ";" + target]
 command += [str(root / "run.py")]
 subprocess.run(command, cwd=root, check=True)
+if not list((bundle / "_internal/PIL").glob("_imaging.*.pyd")):
+    raise SystemExit("Windows bundle is missing Pillow's native PIL._imaging extension.")
 if args.reuse_runtime_from:
     # NTFS hard links avoid repeatedly copying 1.6 GB of unchanged vendor files.
     # These are normal files, not path-dependent symlinks; either bundle can move.
@@ -56,8 +63,16 @@ if args.reuse_runtime_from:
             shutil.copy2(source, destination)
         return destination
 
-    for name in ("fonts", "libreoffice"):
+    for name in ("fonts",):
         shutil.copytree(args.reuse_runtime_from / "_internal/vendor" / name, bundle / "_internal/vendor" / name, copy_function=link_or_copy)
+runtime_source = (args.reuse_runtime_from / "_internal/vendor/libreoffice") if args.reuse_runtime_from else root / "vendor/libreoffice"
+runtime_report = copy_runtime(runtime_source, bundle / "_internal/vendor/libreoffice")
+(bundle / "_internal/vendor/runtime-payload.json").write_text(json.dumps(runtime_report, indent=2), encoding="utf-8")
+print("Office runtime payload:", runtime_report)
+# Enter through the native window so WebView2 and Python initialize together.
+(bundle / 'PDFStudio.exe').rename(bundle / 'PDFStudioEngine.exe')
+for name in ('PDFStudio.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'):
+    shutil.copy2(root / 'vendor/native-host' / name, bundle / name)
 shutil.copy2(root / "README.md", bundle / "README.md")
 for name in ("assets-manifest.json", "libreoffice-runtime.json", "prerequisites/vc-redist.json", "prerequisites/webview2.json"):
     source = root / "vendor" / name

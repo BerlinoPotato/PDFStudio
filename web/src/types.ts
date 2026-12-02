@@ -1,4 +1,4 @@
-export type Doc = {id:string;name:string;kind:string;size:number;pages:{number:number;width:number;height:number;rotation:number}[];url?:string;fingerprint?:string;pdfReady?:boolean;sourceKind?:string;revision?:number;textFallback?:boolean;warnings?:string[];draftPending?:boolean};
+export type Doc = {id:string;name:string;kind:string;size:number;pages:{number:number;width:number;height:number;rotation:number}[];url?:string;fingerprint?:string;pdfReady?:boolean;sourceKind?:string;revision?:number;textFallback?:boolean;warnings?:string[];readCommentsDirty?:boolean;draftPending?:boolean};
 export type Artifact = {id:string;name:string;size:number;url:string};
 export type Card = {key:string;id:string;label:string;pages:number[];rotations:Record<string,number>;memo:string};
 export type Mode = 'Read'|'Organize'|'Edit / Fill'|'Templates'|'Tools';

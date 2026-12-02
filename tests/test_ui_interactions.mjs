@@ -16,6 +16,7 @@ import {captureReadingPosition,restoreReadingPosition} from '../web/src/readingP
 const dom = new JSDOM('<!doctype html><div id="root"></div>', {url: 'http://localhost/', pretendToBeVisual: true});
 globalThis.window = dom.window;
 globalThis.document = dom.window.document;
+window.HTMLElement.prototype.showPopover=function(){this.setAttribute('data-open','');};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // Initialize the DOM before React DOM detects supported input/focus events.
 const {createRoot}=await import('../web/node_modules/react-dom/client.js');
@@ -42,9 +43,19 @@ const focusSource=(await readFile('web/src/useFocusView.ts','utf8')).replace("fr
 const focusCompiled=await transformWithOxc(focusSource,'useFocusView.ts');
 await writeFile(resolve(cache,'useFocusView.mjs'),focusCompiled.code);
 const {useFocusView}=await import(pathToFileURL(resolve(cache,'useFocusView.mjs')).href);
-await writeFile(resolve(cache,'reader-pdf-test.mjs'),'export function loadPdf(){globalThis.readerLoads++;return {promise:Promise.resolve(globalThis.readerPdf),destroy(){globalThis.readerDestroys++;return Promise.resolve();}}}');
+await writeFile(resolve(cache,'reader-pdf-test.mjs'),'export async function pdfLoadError(){return "Add the original file again.";} export function loadPdf(){globalThis.readerLoads++;return {promise:Promise.resolve(globalThis.readerPdf),destroy(){globalThis.readerDestroys++;return Promise.resolve();}}}');
+await component('ActionMenu',source=>source.replace("import './ActionMenu.css';",''));
+const {BrandLogo}=await component('BrandLogo');
+await component('ui',source=>source.replace("from './BrandLogo'","from './BrandLogo.mjs'"));
+await writeFile(resolve(cache,'api-test.mjs'),`export const api=(...args)=>args.length===1 && args[0].endsWith('/comments') ? Promise.resolve({notes:[],canUndo:false,canRedo:false}) : globalThis.studioApi(...args);export const uploadFiles=(...args)=>globalThis.studioUpload(...args);export function setToken(){}export const nativeSave=(...args)=>globalThis.studioNativeSave?globalThis.studioNativeSave(...args):Promise.resolve({cancelled:true});`);
+const commentsHook=await transformWithOxc((await readFile('web/src/useReadComments.ts','utf8')).replace("from './api'","from './api-test.mjs'"),'useReadComments.ts');
+await writeFile(resolve(cache,'useReadComments.mjs'),commentsHook.code);
+await component('ReadComments',source=>source.replace("from './ui'","from './ui.mjs'").replace("from './useReadComments'","from './useReadComments.mjs'").replace("from './clipboard'",`from '${pathToFileURL(resolve('web/src/clipboard.ts')).href}'`).replace("import './ReadComments.css';",''));
 const {Reader}=await component('Reader',source=>source
- .replace("from './pdf'","from './reader-pdf-test.mjs'")
+ .replace("from './useReadComments'","from './useReadComments.mjs'")
+ .replace("from './ReadComments'","from './ReadComments.mjs'")
+ .replace("from './pdf'", "from './reader-pdf-test.mjs'")
+ .replace("from './ActionMenu'","from './ActionMenu.mjs'")
  .replaceAll("from './PdfPage'","from './PdfPage.mjs'")
  .replace("from './ReadAloud'","from './ReadAloud.mjs'")
  .replace("from './useFocusView'","from './useFocusView.mjs'")
@@ -52,19 +63,20 @@ const {Reader}=await component('Reader',source=>source
  .replace("from './documentPan'",`from '${pathToFileURL(resolve('web/src/documentPan.ts')).href}'`)
  .replace("from './documentKeyboard'",`from '${pathToFileURL(resolve('web/src/documentKeyboard.ts')).href}'`));
 
-const {BrandLogo}=await component('BrandLogo');
-await component('ui',source=>source.replace("from './BrandLogo'","from './BrandLogo.mjs'"));
 const {EditorToolbar}=await component('EditorToolbar');
 const {Inspector}=await component('Inspector',source=>source.replace("from './ui'","from './ui.mjs'"));
-await writeFile(resolve(cache,'api-test.mjs'),`export const api=(...args)=>globalThis.studioApi(...args);export const uploadFiles=(...args)=>globalThis.studioUpload(...args);export function setToken(){}export const nativeSave=(...args)=>globalThis.studioNativeSave?globalThis.studioNativeSave(...args):Promise.resolve({cancelled:true});`);
 const {SourceReader}=await component('SourceReader',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './Reader'","from './Reader.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {FeedbackPanel}=await component('Feedback',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {Tools}=await component('Tools',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 await writeFile(resolve(cache,'app-stubs.mjs'),`import React from 'react';import {EditorToolbar} from './EditorToolbar.mjs';export {Inspector} from './Inspector.mjs';export const Editor=React.forwardRef((props,ref)=>{globalThis.editorProps=props;return React.createElement(EditorToolbar,{tool:props.tool,onTool:props.onTool,onText(){},onImage(){}});});export const Organize=()=>React.createElement('div',null,'Organize test workspace');export const TemplateControls=()=>null;`);
+await component('FileListItem',source=>source.replace("from './ActionMenu'","from './ActionMenu.mjs'"));
 const {default:App}=await component('App',source=>source
+ .replace(/import\('\.\/(Reader|SourceReader|Tools)'\)/g,"import('./$1.mjs')")
+ .replace(/import\('\.\/(Organize|Editor|Templates)'\)/g,"import('./app-stubs.mjs')")
  .replace("from './api'","from './api-test.mjs'")
  .replace("from './ui'","from './ui.mjs'")
  .replace("from './BrandLogo'","from './BrandLogo.mjs'")
+ .replace("from './FileListItem'","from './FileListItem.mjs'")
  .replace("from './Reader'","from './Reader.mjs'")
  .replace("from './SourceReader'","from './SourceReader.mjs'")
  .replace("from './Tools'","from './Tools.mjs'")
@@ -74,6 +86,7 @@ const {default:App}=await component('App',source=>source
  .replace("from './useCloseWarning'","from './useCloseWarning.mjs'")
  .replace(/from '\.\/(Organize|Editor|Inspector|Templates)'/g,"from './app-stubs.mjs'")
  .replace("from './types'",`from '${pathToFileURL(resolve('web/src/types.ts')).href}'`)
+ .replace("from './clipboard'",`from '${pathToFileURL(resolve('web/src/clipboard.ts')).href}'`)
  .replace("from './fileDrop'",`from '${pathToFileURL(resolve('web/src/fileDrop.ts')).href}'`)
  .replace("from './importPolicy'",`from '${pathToFileURL(resolve('web/src/importPolicy.ts')).href}'`));
 
@@ -196,14 +209,14 @@ function pointer(target, type, extra = {}) {
   return event;
 }
 
-function panFixture(hand = true, editor = false) {
+function panFixture(hand = true, editor = false, panEmpty = false) {
   const viewport = document.createElement('div'), canvas = document.createElement('canvas');
   const scroll = editor ? document.createElement('div') : viewport;
   viewport.tabIndex = 0;
   viewport.append(canvas);
   document.body.append(viewport);
   scroll.scrollLeft = 100; scroll.scrollTop = 200;
-  const control = attachDocumentPan(viewport, {isHand: () => hand, scrollTarget: scroll});
+  const control = attachDocumentPan(viewport, {isHand: () => hand, scrollTarget: scroll, panEmpty});
   const key = (type, target = window) => {
     const event = new dom.window.KeyboardEvent(type, {bubbles: true, cancelable: true, code: 'Space', key: ' '});
     target.dispatchEvent(event);
@@ -249,6 +262,33 @@ test('Space pans the editor scroll container, then restores text/drawing interac
   assert.equal(pointer(f.canvas, 'pointerdown').defaultPrevented, false);
   pointer(window, 'pointerup');
   f.dispose();
+});
+
+test('automatic reader cursor selects text, pans blank space and preserves Shift selection',()=>{
+ const f=panFixture(false,false,true);
+ const layer=document.createElement('div');layer.className='textLayer';
+ const text=document.createElement('span');text.textContent='Selectable text';layer.append(text);f.viewport.append(layer);
+ assert.ok(f.viewport.classList.contains('document-auto-pan'));
+ assert.ok(!f.viewport.classList.contains('document-pan-ready'));
+ assert.equal(pointer(text,'pointerdown').defaultPrevented,false);
+ assert.equal(pointer(text,'mousedown').defaultPrevented,false);
+ pointer(window,'pointermove',{clientX:350,clientY:300});
+ assert.equal(f.scroll.scrollTop,200);
+ // Holding Space after selection has started must not steal the drag.
+ pointer(f.viewport,'pointerenter');f.key('keydown');
+ assert.ok(!f.viewport.classList.contains('document-pan-ready'));
+ pointer(window,'pointerup');f.key('keyup');
+ assert.equal(pointer(layer,'pointerdown',{shiftKey:true}).defaultPrevented,false);
+ pointer(window,'pointerup');
+ assert.equal(pointer(layer,'pointerdown',{button:2}).defaultPrevented,false);
+ assert.equal(pointer(layer,'pointerdown').defaultPrevented,true);
+ pointer(window,'pointermove',{clientX:350,clientY:300});
+ assert.equal(f.scroll.scrollTop,300);assert.equal(f.scroll.scrollLeft,150);
+ pointer(window,'pointerup');
+ f.key('keydown');assert.equal(pointer(text,'pointerdown').defaultPrevented,true);
+ f.key('keyup');assert.ok(f.viewport.classList.contains('document-panning'));
+ pointer(window,'pointerup');assert.ok(!f.viewport.classList.contains('document-pan-ready'));
+ f.dispose();assert.ok(!f.viewport.classList.contains('document-auto-pan'));
 });
 
 test('panning preserves Space typing, ignores an existing stroke, and resets on blur/cancel', () => {
@@ -467,12 +507,12 @@ test('Focus view preserves the live reader, reveals controls, supports keyboard 
   assert.ok(!container.querySelector('.reader-toolbar').classList.contains('is-visible'));
   await act(async()=>{key('Tab');});
   assert.ok(container.querySelector('.reader-toolbar').classList.contains('is-visible'));
-  const hand=container.querySelector('.reader-tools button');
+  const hand=container.querySelector('[aria-label="Previous page"]');
   assert.equal(document.activeElement,hand,'Tab from the page should enter the document controls');
   await act(async()=>{hand.focus();});
   await tick(1500);
   assert.ok(container.querySelector('.reader-toolbar').classList.contains('is-visible'),'Focused controls must stay visible');
-  await act(async()=>{hand.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true,detail:1}));});
+  await act(async()=>{const action=document.createElement('button');container.querySelector('.reader-controls').append(action);action.dispatchEvent(new dom.window.MouseEvent('click',{bubbles:true,detail:1}));action.remove();});
   assert.equal(document.activeElement,pages,'Mouse toolbar actions should return focus to the PDF');
   await act(async()=>{pages.focus();});await tick(1500);
   const reveal=container.querySelector('.focus-reveal');
@@ -487,6 +527,9 @@ test('Focus view preserves the live reader, reveals controls, supports keyboard 
   await act(async()=>{assert.equal(key('Escape').defaultPrevented,false);});
   assert.ok(container.querySelector('.reader-focus'),'A modal above the reader owns Escape first');
   dialog.remove();
+  await act(async()=>{assert.equal(key('Escape').defaultPrevented,true);});
+  assert.equal(search.parentElement.hidden,true);
+  assert.ok(container.querySelector('.reader-focus'));
   await act(async()=>{assert.equal(key('Escape').defaultPrevented,true);});
   assert.equal(container.querySelector('.reader-focus'),null);
   assert.equal(document.activeElement,entry);
@@ -661,12 +704,12 @@ test('Read Aloud offers local voices only, highlights paragraphs and cancels on 
  const container=document.createElement('div');document.body.append(container);const root=createRoot(container);
  try{
   await act(async()=>root.render(React.createElement(Reader,{doc})));
-  const toggle=[...container.querySelectorAll('button')].find(b=>b.textContent==='Read Aloud');await act(async()=>toggle.click());
+  const toggle=async()=>{await act(async()=>container.querySelector('[aria-label="More reading actions"]').click());await act(async()=>[...container.querySelectorAll('[role=menuitem]')].find(b=>/Read Aloud/.test(b.textContent)).click());};await toggle();
   const select=container.querySelector('[aria-label="Local voice"]');assert.equal(select.options.length,1);assert.equal(select.value,'local');
   await act(async()=>[...container.querySelectorAll('.read-aloud button')].find(b=>b.textContent==='Read').click());assert.equal(spoken.length,1);
   await act(async()=>spoken[0].onstart());assert.match(container.querySelector('.spoken-paragraph').textContent,/First paragraph/);
   await act(async()=>{spoken[0].onend();});await act(async()=>spoken[1].onstart());assert.match(container.querySelector('.spoken-paragraph').textContent,/Second paragraph/);
-  const count=cancels;await act(async()=>toggle.click());assert.ok(cancels>count);assert.equal(container.querySelector('.spoken-paragraph'),null);
+  const count=cancels;await toggle();assert.ok(cancels>count);assert.equal(container.querySelector('.spoken-paragraph'),null);
  }finally{await act(async()=>root.unmount());container.remove();window.HTMLCanvasElement.prototype.getContext=originalContext;delete window.speechSynthesis;delete globalThis.SpeechSynthesisUtterance;}
 });
 
@@ -699,18 +742,17 @@ test('plain document-list radios are excluded from full-width text-field rules i
 });
 
 
-test('one editor toolbar exposes every editing action and one visual-box tool',async()=>{
+test('compact editor toolbar exposes core actions and the active occasional tool',async()=>{
  const container=document.createElement('div');document.body.append(container);const root=createRoot(container);let text=0,image=0;
  function Harness(){const [tool,setTool]=React.useState('select');return React.createElement(EditorToolbar,{tool,onTool:setTool,onText:()=>text++,onImage:()=>image++});}
  try{
   await act(async()=>root.render(React.createElement(Harness)));
   const buttons=[...container.querySelectorAll('button')];
-  assert.deepEqual(buttons.map(b=>b.textContent),['Hand','Select','Text','Image / signature','Pencil','Box / cover','Redact content','Sample color']);
-  await act(async()=>buttons.find(b=>b.textContent==='Redact content').click());
-  assert.equal(container.querySelector('button[aria-pressed=true]').textContent,'Redact content');
+  assert.deepEqual(buttons.map(b=>b.textContent),['Select','Text','Image / signature','Box / cover','']);
   await act(async()=>buttons.find(b=>b.textContent==='Box / cover').click());assert.equal(container.querySelectorAll('button[aria-pressed=true]').length,1);
   assert.equal(container.querySelector('button[aria-pressed=true]').textContent,'Box / cover');
   await act(async()=>{buttons.find(b=>b.textContent==='Text').click();buttons.find(b=>b.textContent==='Image / signature').click();});assert.equal(text,1);assert.equal(image,1);
+  await act(async()=>root.render(React.createElement(EditorToolbar,{tool:'redact',onTool(){},onText(){},onImage(){}})));assert.equal(container.querySelector('button[aria-pressed=true]').textContent,'Redact content');
   await act(async()=>root.render(React.createElement(EditorToolbar,{tool:'cover',onTool(){},onText(){},onImage(){}})));assert.equal(container.querySelector('button[aria-pressed=true]').textContent,'Box / cover','Legacy cover objects still map to the single box tool');
  }finally{await act(async()=>root.unmount());container.remove();}
 });
@@ -729,7 +771,7 @@ test('Edit / Fill retains page ranges, mixed redaction/cover exports and common 
   assert.deepEqual([...container.querySelectorAll('nav button')].map(b=>b.textContent),['Read','Organize','Edit / Fill','Tools']);
   await act(async()=>[...container.querySelectorAll('nav button')].find(b=>b.textContent==='Edit / Fill').click());
   assert.ok(container.querySelector('.canvas-toolbar'));
-  await act(async()=>[...container.querySelectorAll('.canvas-toolbar button')].find(b=>b.textContent==='Redact content').click());
+  await act(async()=>editorProps.onTool('redact'));
   assert.equal(editorProps.tool,'redact');assert.equal(editorProps.defaults.color,'#000000');assert.equal(editorProps.defaults.opacity,1);
   assert.match(container.querySelector('.inspector').textContent,/New redaction settings|permanently removed/);assert.doesNotMatch(container.querySelector('.inspector').textContent,/Pencil thickness/);
   const scope=[...container.querySelectorAll('.inspector .field')].find(l=>l.firstElementChild.textContent==='Scope').querySelector('select');
@@ -748,14 +790,14 @@ test('Edit / Fill retains page ranges, mixed redaction/cover exports and common 
 });
 
 
-async function notificationAppFixture(documents,handle,preferences){
+async function notificationAppFixture(documents,handle,preferences,launchPending=false,reuseWindow=false,newWindow=false){
  globalThis.localStorage=window.localStorage;localStorage.clear();globalThis.ResizeObserver=class{observe(){}disconnect(){}};globalThis.devicePixelRatio=1;
  window.getSelection().removeAllRanges();globalThis.readerLoads=0;globalThis.readerDestroys=0;
  const context=window.HTMLCanvasElement.prototype.getContext,show=window.HTMLDialogElement.prototype.showModal,close=window.HTMLDialogElement.prototype.close;
  window.HTMLCanvasElement.prototype.getContext=()=>({drawImage(){}});
  window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
  globalThis.readerPdf={numPages:3,getPage:async()=>({rotate:0,getViewport:({scale})=>({width:600*scale,height:800*scale,scale}),render:()=>({promise:Promise.resolve(),cancel(){}}),getTextContent:async()=>({items:[]})})};
- globalThis.studioApi=(path,body,method)=>path==='/config'?Promise.resolve({token:'test',version:'0.1.013',profiles:[],documents,maxOpenDocuments:100,preferences}):handle(path,body,method);
+ globalThis.studioApi=(path,body,method)=>path==='/config'?Promise.resolve({token:'test',version:'0.1.013',profiles:[],documents,maxOpenDocuments:100,preferences,launchPending,reuseWindow,newWindow}):handle(path,body,method);
  const container=document.createElement('div');document.body.append(container);const root=createRoot(container);
  await act(async()=>root.render(React.createElement(App)));
  return {container,root,button:text=>[...container.querySelectorAll('button')].find(button=>button.textContent===text),
@@ -851,7 +893,11 @@ test('cancelling a batch keeps ready files and the current reader without a dial
   const viewport=f.container.querySelector('.reader-pages');viewport.scrollTop=123;
   await act(async()=>f.drop([new File(['pdf'],'ready.pdf'),new File(['office'],'slow.docx'),new File(['pdf'],'queued.pdf')]));
   await act(async()=>new Promise(resolve=>setTimeout(resolve,280)));
-  await act(async()=>f.button('Cancel remaining').click());assert.equal(cancelled,true);assert.equal(f.container.querySelector('.toast-progress button').disabled,true);
+  await act(async()=>f.button('Cancel remaining').click());assert.equal(cancelled,true);
+  // Polling can finish cancellation before React settles the click on a busy machine.
+  const cancelButton=f.container.querySelector('.toast-progress button');
+  if(cancelButton)assert.equal(cancelButton.disabled,true);
+  else assert.match(f.container.querySelector('.notification-stack').textContent,/Import cancelled/);
   await act(async()=>new Promise(resolve=>setTimeout(resolve,450)));
   assert.match(f.container.querySelector('.notification-stack').textContent,/Import cancelled/);assert.equal(f.container.querySelector('.reader-pages'),viewport);assert.equal(viewport.scrollTop,123);
   assert.equal(f.container.querySelectorAll('.pending-source').length,0);assert.equal(f.container.querySelectorAll('.source').length,2);assert.equal(f.container.querySelector('dialog[open]'),null);
@@ -978,6 +1024,7 @@ test('Left and Right turn pages from the document and sidebar while controls and
   await act(async()=>{assert.equal(key(viewport,'ArrowRight',{ctrlKey:true}),false);assert.equal(key(viewport,'ArrowRight',{shiftKey:true}),false);assert.equal(key(viewport,'ArrowDown'),false);});assert.equal(page(),'2');
   const editable=document.createElement('div'),child=document.createElement('span');editable.contentEditable='true';editable.setAttribute('contenteditable','true');editable.append(child);viewport.append(editable);
   await act(async()=>assert.equal(key(child,'ArrowRight'),false));assert.equal(page(),'2');editable.remove();
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
   await act(async()=>f.container.querySelector('[aria-label="Quit PDF Studio"]').click());
   await act(async()=>assert.equal(key(f.button('Keep working'),'ArrowRight'),false));assert.equal(page(),'2');
  }finally{await f.dispose();}
@@ -1001,7 +1048,7 @@ test('HTML opens in its original sandboxed reader and prepares PDF only after a 
   assert.equal(f.button('Edit / Fill').disabled,true);assert.equal(f.container.querySelector('dialog[open]'),null);
   await act(async()=>f.button('Prepare PDF').click());
   assert.equal(committed,true);assert.ok(f.container.querySelector('.reader-pages'));assert.equal(f.button('Edit / Fill').disabled,false);
-  assert.ok(f.button('Save as PDF…'));assert.equal(f.container.querySelector('dialog[open]'),null);
+  assert.equal(f.container.querySelector('.app-header').textContent.includes('Save as PDF'),false);assert.equal(f.container.querySelector('dialog[open]'),null);
   await act(async()=>f.button('Read original').click());assert.ok(f.container.querySelector('iframe'));
  }finally{await f.dispose();}
 });
@@ -1024,7 +1071,7 @@ test('text drafts and layout changes persist across views and require a fresh PD
   await act(async()=>f.button('Edit text').click());
   const input=f.container.querySelector('[aria-label="Working text copy"]');
   await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,'Edited working copy');input.dispatchEvent(new window.Event('input',{bubbles:true}));});
-  assert.ok(f.container.querySelector('.source-draft-notice'));assert.equal(f.button('Save as PDF…').disabled,true);assert.equal(f.button('Edit / Fill').disabled,true);
+  assert.ok(f.container.querySelector('.source-draft-notice'));await act(async()=>f.container.querySelector('.source-select').dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true})));assert.equal([...f.container.querySelectorAll('[role=menu] button')].find(b=>b.textContent==='Save as PDF…').disabled,true);await act(async()=>window.dispatchEvent(new window.Event('resize')));assert.equal(f.button('Edit / Fill').disabled,true);
   await act(async()=>[...f.container.querySelectorAll('.toast button')].find(button=>button.textContent==='Save as PDF…').click());
   assert.equal(requests.some(request=>request.path==='/export/original'),false,'A retained toast action also checks the current draft');
   await act(async()=>f.button('Tools').click());await act(async()=>f.button('Read').click());
@@ -1036,7 +1083,7 @@ test('text drafts and layout changes persist across views and require a fresh PD
   await act(async()=>{orientation.value='landscape';orientation.dispatchEvent(new window.Event('change',{bubbles:true}));});
   await act(async()=>f.container.querySelector('.source-layout button.primary').click());
   const request=requests.find(call=>call.path.endsWith('/prepare'));assert.equal(request.body.content,'Edited working copy');assert.equal(request.body.options.orientation,'landscape');
-  assert.equal(f.container.querySelector('.source-draft-notice'),null);assert.equal(f.button('Save as PDF…').disabled,false);assert.ok(f.container.querySelector('.reader-pages'));
+  assert.equal(f.container.querySelector('.source-draft-notice'),null);await act(async()=>f.container.querySelector('[aria-label="More reading actions"]').click());assert.equal([...f.container.querySelectorAll('[role=menu] button')].find(b=>b.textContent==='Save as PDF…').disabled,false);assert.ok(f.container.querySelector('.reader-pages'));
  }finally{await f.dispose();}
 });
 
@@ -1098,10 +1145,11 @@ test('feedback opens beside the document without remounting or changing its page
   const next=f.container.querySelector('[aria-label="Next page"]');
   if(next)await act(async()=>next.click());
   const page=f.container.querySelector('.reader-controls input').value;
-  const button=f.container.querySelector('[aria-label="Feedback"]');
+  const button=f.container.querySelector('[aria-label="Settings"]');
   await act(async()=>button.click());
+  await act(async()=>f.button('Share feedback').click());
   const panel=f.container.querySelector('#pdfstudio-feedback');
-  assert.equal(panel.hidden,false);assert.equal(button.getAttribute('aria-expanded'),'true');
+  assert.equal(panel.hidden,false);
   assert.match(panel.textContent,/Connect your Microsoft Form/);
   assert.equal(panel.querySelector('iframe'),null);
   assert.equal(panel.querySelector('.forms-preview-submit').disabled,true);
@@ -1148,5 +1196,109 @@ test('feedback stays off the landing page and is discoverable through Settings',
   assert.equal(f.container.querySelector('dialog[open]'),null);
   await act(async()=>f.container.querySelector('[aria-label="Close feedback"]').click());
   assert.equal(document.activeElement,settings);
+ }finally{await f.dispose();}
+});
+
+
+test('Windows launch shows the interface before import and preserves chosen workspace',async()=>{
+ let finish;
+ const pending=new Promise(resolve=>{finish=resolve;});
+ const f=await notificationAppFixture([],path=>path==='/launch'?pending:Promise.resolve({}),undefined,true);
+ try{
+  assert.match(f.container.textContent,/Opening files/);
+  assert.ok(f.container.querySelector('.app-version'));
+  await act(async()=>f.button('Tools').click());
+  assert.equal(f.container.querySelector('main').getAttribute('aria-label'),'Tools workspace');
+  await act(async()=>finish({documents:[notificationDoc('launch-file')],errors:[]}));
+  assert.equal(f.container.querySelectorAll('.source-select').length,1);
+  assert.equal(f.container.querySelector('main').getAttribute('aria-label'),'Tools workspace');
+  assert.doesNotMatch(f.container.textContent,/Opening files/);
+ }finally{await f.dispose();}
+});
+
+
+test('Explorer handoff adds to the existing workspace and selects the incoming PDF',async()=>{
+ let pending=true;
+ const f=await notificationAppFixture([notificationDoc('existing')],async path=>{
+  if(path==='/open-files')return {pending};
+  if(path==='/open-files/take'){pending=false;return {documents:[notificationDoc('incoming')],errors:[]};}
+  return {};
+ },undefined,false,true);
+ try{
+  await act(async()=>f.button('Edit / Fill').click());
+  await act(async()=>window.dispatchEvent(new window.Event('pdfstudio:open-files')));
+  assert.equal(f.container.querySelectorAll('.source-select').length,2);
+  assert.equal(f.container.querySelector('main').getAttribute('aria-label'),'Read workspace');
+  assert.match(f.container.textContent,/Opened incoming.pdf/);
+  assert.match(f.container.textContent,/existing.pdf/);
+ }finally{await f.dispose();}
+});
+
+
+test('Files Up/Down select neighbours, keep focus, and stop at list boundaries',async()=>{
+ const f=await notificationAppFixture([notificationDoc('one'),notificationDoc('two'),notificationDoc('three')],async()=>({}));
+ try{
+  const buttons=[...f.container.querySelectorAll('.source-select')];
+  buttons.forEach(button=>button.scrollIntoView=()=>{});
+  buttons[0].focus();
+  const key=async value=>act(async()=>document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true})));
+  await key('ArrowDown');assert.equal(document.activeElement,buttons[1]);assert.equal(buttons[1].getAttribute('aria-pressed'),'true');
+  await key('ArrowDown');await key('ArrowDown');assert.equal(document.activeElement,buttons[2]);
+  await key('ArrowUp');assert.equal(document.activeElement,buttons[1]);
+  const search=f.container.querySelector('[data-reader-search]');search.focus();await key('ArrowDown');
+  assert.equal(buttons[1].getAttribute('aria-pressed'),'true');
+ }finally{await f.dispose();}
+});
+
+test('File right-click opens the chosen PDF in another window and keeps this copy',async()=>{
+ const requests=[];
+ const f=await notificationAppFixture([notificationDoc('first'),notificationDoc('second')],async(path,body)=>{requests.push({path,body});return {opened:true};},undefined,false,false,true);
+ try{
+  const second=f.container.querySelectorAll('.source-select')[1];
+  await act(async()=>second.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true})));
+  const item=[...f.container.querySelectorAll('[role=menuitem]')].find(item=>item.textContent.includes('Open in new window'));
+  assert.ok(item&&!item.disabled);await act(async()=>item.click());
+  assert.equal(requests[0].path,'/windows/new');assert.equal(requests[0].body.id,'second');assert.equal(requests[0].body.drag,false);
+  assert.equal(f.container.querySelectorAll('.source-select').length,2);
+ }finally{await f.dispose();}
+});
+
+test('Dragging outside opens once; release inside, Escape and pointer cancellation do not',async()=>{
+ const requests=[];
+ const f=await notificationAppFixture([notificationDoc('drag')],async(path,body)=>{requests.push({path,body});return {opened:true};},undefined,false,false,true);
+ try{
+  const button=f.container.querySelector('.source-select');let captured=false;
+  button.setPointerCapture=()=>{captured=true;};button.hasPointerCapture=()=>captured;button.releasePointerCapture=()=>{captured=false;};
+  const pointer=async(type,x,y)=>act(async()=>{const event=new window.MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y});Object.defineProperties(event,{pointerId:{value:1},pointerType:{value:'mouse'}});button.dispatchEvent(event);});
+  await pointer('pointerdown',30,30);await pointer('pointermove',60,60);await pointer('pointerup',60,60);assert.equal(requests.length,0);
+  await pointer('pointerdown',30,30);await pointer('pointermove',-20,30);
+  await act(async()=>window.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+  await pointer('pointerup',-20,30);assert.equal(requests.length,0);
+  await pointer('pointerdown',30,30);await pointer('pointermove',-20,30);await pointer('pointercancel',-20,30);await pointer('pointerup',-20,30);assert.equal(requests.length,0);
+  await pointer('pointerdown',30,30);await pointer('pointermove',-20,30);await pointer('pointerup',-20,30);
+  assert.equal(requests.length,1);assert.equal(requests[0].body.drag,true);assert.equal(captured,false);
+ }finally{await f.dispose();}
+});
+
+
+test('header stays compact and search, theme and exit remain reachable',async()=>{
+ const f=await notificationAppFixture([notificationDoc('compact-header')],async()=>({}));
+ try{
+  const header=f.container.querySelector('.app-header');
+  assert.equal(header.querySelector('[aria-label="Quit PDF Studio"]'),null);
+  assert.equal(header.querySelector('[aria-label="Feedback"]'),null);
+  assert.equal(header.querySelector('[aria-label="Use dark appearance"]'),null);
+  const search=f.container.querySelector('[data-reader-search]');
+  assert.equal(search.parentElement.hidden,true);
+  await act(async()=>f.container.querySelector('[aria-label="More reading actions"]').click());
+  await act(async()=>f.button('Find in PDF (Ctrl+F)').click());
+  assert.equal(search.parentElement.hidden,false);
+  await act(async()=>f.container.querySelector('[aria-label="Close search"]').click());
+  assert.equal(search.parentElement.hidden,true);
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  const toggle=f.container.querySelector('[aria-label="Use dark appearance"]')||f.container.querySelector('[aria-label="Use light appearance"]');
+  const before=toggle.getAttribute('aria-label');
+  await act(async()=>toggle.click());assert.notEqual(toggle.getAttribute('aria-label'),before);
+  assert.ok(f.button('Share feedback'));assert.ok(f.button('Exit PDF Studio'));
  }finally{await f.dispose();}
 });

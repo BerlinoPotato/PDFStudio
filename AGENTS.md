@@ -6,3 +6,4 @@
 - Run `python scripts/bump_version.py --check` before handoff. Keep the version visible in small text on the landing page and other app views, using the version returned by the backend.
 - Rebuild affected UI and standalone outputs before delivery. Preserve open user sessions when applying updates.
 - Keep document processing on the device and preserve source files.
+- Present designs for approval as self-contained interactive HTML. Lead with the decisions, illustrate the proposed behavior, and put supporting details beneath each key point. Link the HTML review directly in chat.

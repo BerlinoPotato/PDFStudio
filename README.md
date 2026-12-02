@@ -13,13 +13,13 @@ dependency and does not upload documents to a service.
 ## Start on this development computer
 
 For installation on another Windows x64 computer, copy only
-**dist\installers\PDFStudio-Setup-0.1.018.exe** and run it. The setup wizard
+**dist\installers\PDFStudio-Setup-0.1.021.exe** and run it. The setup wizard
 installs the complete application and creates a Start menu shortcut, with an
 optional Desktop shortcut. You can keep the setup EXE in `bApps`; it does not
 need any adjacent files. The application files are created in the chosen
 installation folder automatically. Launch the installed shortcut afterward.
 
-Double-click **dist\update-0.1.018\PDFStudio\PDFStudio.exe** to use this change set's
+Double-click **dist\update-0.1.021\PDFStudio\PDFStudio.exe** to use this change set's
 self-contained Windows build. Keep its adjacent runtime files together. It opens
 its own desktop window; document processing runs in the bundled local process.
 Use the **PDF Studio (browser)** Start menu shortcut, or `PDFStudio.exe --browser`,
@@ -52,7 +52,7 @@ The browser interface is already built in `web/dist`. Python and the packages in
 `requirements.txt` are source-run prerequisites. The Windows application bundle
 includes Python; users of that bundle do not install Python or npm.
 
-## Feedback panel - version 0.1.018
+## Feedback panel - version 0.1.021
 
 This Bee build includes the supplied Bee Microsoft Forms response link as its
 bundled feedback form. The new logo from version 0.1.017 is retained.
@@ -128,6 +128,8 @@ Setup reference: [Microsoft Forms sharing and embed instructions](https://suppor
   Paragraph boundaries are inferred from PDF line spacing/indentation; complex
   columns and unusual reading order need review. Image-only scans have no
   selectable text to speak. Voices reported as remote are excluded.
+- **Interactive HTML on Windows.** Drop an HTML or HTM file onto the desktop workspace to open the original file for read-only playback. Its name can be anything. Scripts, media and local htmx fragments load from the document folder. Use **Allow folder** for a requested sibling folder or **Locate file** for a moved asset. Playback runs offline. **Add files** and browser-mode import offer the static reader and PDF preparation.
+- Choose **Edit a copy** in the playback window to create a separate HTML file or project. Include the common project folder when a lesson uses shared assets. Select source elements to edit text, size, colors or pill labels. Use the local fragment selector to edit a linked htmx response. Preview and reopen the edited copy to check it.
 - **Organize:** add PDFs and prepared copies of images, Office, text, Markdown and HTML files;
   select pages; drag or use buttons to order/duplicate file cards; add memos;
   rotate pages; combine, export selected pages and split ranges into a ZIP.
@@ -240,9 +242,20 @@ Use **Quit PDF Studio** to see the full save reminder and stop the local process
 
 ## Local storage and privacy
 
-Saved profiles live under `%LOCALAPPDATA%\PDFStudio\profiles`. Imported documents
-and generated intermediate files use an isolated temporary workspace. Only
-explicitly saved profiles and exports persist. Reading settings and the appearance
+Saved profiles live under `%LOCALAPPDATA%\PDFStudio\profiles`. Ordinary PDFs opened
+from Explorer or the desktop Add files dialog are read directly from their original
+paths in Read. Organize, Edit / Fill, and document-processing operations create a
+separate working copy before using the document. Original files are never overwritten
+or deleted when closing a document.
+
+Session files live under `%LOCALAPPDATA%\PDFStudio\Sessions`, outside `%TEMP%`, and
+are removed when the session exits normally. Browser uploads and browser drag/drop
+provide file bytes rather than an original path, so they require one managed source
+file. Converted, repaired, and unlocked PDFs also require a prepared representation.
+If a working copy disappears, PDF Studio recreates it from the unchanged source when
+available. A missing or changed source produces an instruction to add the file again;
+it does not silently apply edits to different contents. Only explicitly saved profiles
+and exports are intended to persist. Reading settings and the appearance
 choice use the current web renderer's local storage; desktop windows use a private
 renderer profile, so those view preferences last for that desktop session.
 Document contents are not placed in local storage.
@@ -340,7 +353,7 @@ use [Inno Setup 7](https://jrsoftware.org/isdl.php) on the build computer:
 python scripts/build_installer.py --bundle dist/PDFStudio --iscc "C:\Path\To\Inno Setup 7\ISCC.exe"
 ```
 
-The output is `dist/installers/PDFStudio-Setup-0.1.018.exe`. Only this EXE
+The output is `dist/installers/PDFStudio-Setup-0.1.021.exe`. Only this EXE
 needs to be distributed; the adjacent SHA256 file is optional. Python, the UI,
 fonts, OCR models, Office conversion and all license notices are embedded.
 The desktop window uses pywebview and the Microsoft WebView2 Runtime. Chrome is
@@ -354,7 +367,7 @@ prerequisite only. No downloads are made on the destination computer.
 Setup installs for the current user under `%LOCALAPPDATA%\Programs\PDF Studio`
 by default, or a folder selected in the wizard. It registers PDF Studio in
 Windows Open With and Installed apps without changing the default PDF reader.
-Updates install into separate `versions\0.1.018` folders and update shortcuts;
+Updates install into separate `versions\0.1.021` folders and update shortcuts;
 existing sessions keep using their original runtime until closed. Reinstalling
 the same version or uninstalling while its runtime is open stops with a save
 reminder and leaves the session running. Earlier installed versions are tracked
@@ -364,9 +377,9 @@ profiles, source documents and exports.
 To build while keeping this computer's existing bundle and sessions untouched:
 
 ```powershell
-python scripts/build_windows.py --output-dir dist/update-0.1.018 --reuse-runtime-from dist/PDFStudio
-python scripts/build_installer.py --bundle dist/update-0.1.018/PDFStudio
-python scripts/verify_installer.py dist/installers/PDFStudio-Setup-0.1.018.exe
+python scripts/build_windows.py --output-dir dist/update-0.1.021 --reuse-runtime-from dist/PDFStudio
+python scripts/build_installer.py --bundle dist/update-0.1.021/PDFStudio
+python scripts/verify_installer.py dist/installers/PDFStudio-Setup-0.1.021.exe
 ```
 
 The installer check uses a separate path containing spaces, an apostrophe,
@@ -491,8 +504,279 @@ Branding registration follows [Microsoft application registration](https://learn
 and [shell refresh guidance](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shchangenotify).
 
 
+## Automatic reader cursor and stable controls - version 0.1.023
+
+The reader no longer has Hand / Select text modes. Drag over text to select it;
+drag blank page space to pan, or hold Space while dragging over any page area.
+Shift retains its normal text-selection behavior. Older saved Hand preferences
+are ignored. The editor's drawing and selection tools keep their existing behavior.
+
+Page controls and zoom have fixed widths and a consistent left alignment so
+switching between documents, page counts and saved zoom levels does not shift
+the reader toolbar. Controls still wrap when the window is made smaller.
+
+The updated offline installer is `dist/installers/PDFStudio-Setup-0.1.023.exe`.
+`node scripts/verify_reader_cursor.mjs` checks native text selection, both pan
+gestures and toolbar positions across different documents and zoom levels.
+
+## Save clipboard images as PNG - version 0.1.022
+
+After pasting an image as a document, right-click it (or open the reader's
+three-dot menu) and choose **Save image as PNG...**. For an image inserted onto
+a PDF page, right-click the image in Edit / Fill and choose the same action.
+The normal Save As dialog lets you select a drive, folder and filename.
+
+The export saves the original image pixels, dimensions and transparency. It
+excludes PDF annotations and editor transformations; use Save a copy for an
+edited PDF. PNG originals are saved byte-for-byte, while JPEG sources are
+converted to PNG. Canceling leaves the result available for Save As again,
+and an existing destination file is preserved by choosing a numbered filename.
+
+Share the updated offline installer `dist/installers/PDFStudio-Setup-0.1.022.exe`.
+Existing open app sessions remain on their current version until closed.
+
+## Shareable Windows installer - version 0.1.021
+
+Share `dist/installers/PDFStudio-Setup-0.1.021.exe` with other members. It is a
+single offline installer for Windows x64, including PDF Studio, the local
+processing runtimes and Microsoft prerequisites. Recipients run it once, then
+open PDF Studio from the Start menu (an optional Desktop shortcut is available).
+They do not need Python or Node.js. This release includes clipboard image paste
+and the compact reader/editor menus. Source documents remain on the device.
+
+The adjacent `.exe.sha256` file is optional for checksum verification. Keep the
+installer filename/version when sharing so members can identify the release.
+
+## Compact toolbars and context menus - version 0.1.020
+
+The reader keeps its interaction dropdown, page navigation, zoom and Focus/full
+screen controls visible. Page layout, rotation, rendering quality and Read Aloud
+are available from the three-dot menu or by right-clicking the document. Read
+Aloud controls appear when enabled. Selected reader text has a Copy action.
+
+Edit / Fill keeps Select, Text, Image / signature and Box / cover visible. Hand,
+Pencil (under Draw), Redact content and Sample color are in the three-dot and
+right-click menus. A selected occasional tool appears in the toolbar until you
+switch tools. Space + drag still pans. Right-click an object for Duplicate,
+Delete, Bring to front and Send to back. Empty-page menus offer creation tools
+and Paste image; Ctrl+V remains available if clipboard permission is declined.
+
+Menus support arrow keys, Enter, Escape and Tab, stay within the window, and
+work in Focus view. Escape closes an open menu before exiting Focus view.
+The separate standalone build is `dist/update-0.1.020/PDFStudio/PDFStudio.exe`.
+Verify with `node scripts/verify_action_menus.mjs`; pass that EXE path to check
+the packaged runtime. Existing app sessions are left running on their version.
+
+## Explorer handoff and faster PDF opening - version 0.1.027
+
+Normal desktop launches reuse a running PDF Studio window, bring it forward and
+open Explorer-selected files there. Existing documents and edits remain open.
+The forwarding process exits before importing the PDF or GUI engines. A local,
+per-user session record authenticates the handoff; stale records fall back to a
+normal launch. Use `--new-window` for an independent workspace. Dragging documents
+out into another window is not implemented.
+
+Ordinary PDFs are copied without rewriting or recompressing their contents on
+open. Encrypted/repaired PDFs still receive the necessary normalization. Source
+files remain untouched. The reader is preloaded while Explorer files are opening.
+The native PDF engine is also deferred until a document operation needs it,
+allowing the desktop shell to initialize without waiting for that library.
+After upgrading from an older release, open the new version once to enable its
+handoff support; old running versions cannot receive the new handoff protocol.
+
+## Faster startup - version 0.1.026
+
+Spreadsheet libraries load only when importing Excel template data or exporting
+Excel tables. The normal bundled Office location is checked before any fallback
+directory scan. Reader, editor, organizer, source reader, templates and tools
+are separate UI chunks loaded when their workspace is first needed.
+
+Files passed through Windows Open with are processed after the interface loads,
+with an opening indicator. Launch requests remain local, authenticated and
+idempotent; they can only open paths supplied at process launch. Existing user
+sessions and source files are preserved.
+
+## More image formats - version 0.1.025
+
+Open or insert PNG/APNG, JPEG/JFIF, WebP, AVIF, GIF, BMP/DIB, TIFF, ICO/ICNS,
+JPEG 2000, TGA, PCX, PPM/PGM/PBM/PNM, QOI, DDS and flattened PSD images.
+Images are decoded locally using the existing bundled library. No new runtime
+dependency is required. HEIC/HEIF and camera RAW formats are not supported.
+
+Multi-page TIFF documents become separate PDF pages. Animated images open as
+still images with a first-frame notice. Editor insertion and Save image as PNG
+use the first frame/page. Photo orientation and transparency are preserved;
+document imports retain the original bytes. Images are limited to 50 megapixels
+in total, with up to 1,000 TIFF pages. Corrupt/unsupported images produce an error
+without preventing other files in the batch from opening.
+
+## Smaller offline package - version 0.1.024
+
+Windows builds now filter the bundled LibreOffice payload, omitting its MSI,
+help, gallery, templates, wizards, Solver/Wiki Publisher extensions, and UI
+translation catalogs other than English and Thai. All document fonts,
+dictionaries (including hyphenation), conversion filters and shared libraries
+remain included. This changes packaging only; existing installations and vendor
+source files are not modified. Offline Office conversion remains available.
+
+The same filter applies to fresh builds and `--reuse-runtime-from` builds.
+Each bundle includes `_internal/vendor/runtime-payload.json` with retained and
+omitted byte/file counts. Run `python scripts/verify_runtime_trim.py BUNDLE`
+to compare full and trimmed Office conversion geometry, text and rendered pixels
+for DOCX, PPTX, FODT, FODP, XLSX and RTF synthetic documents.
+
+## Clipboard images - version 0.1.019
+
+Copy an image or screenshot, then press Ctrl+V in PDF Studio. In Edit / Fill,
+the image is added to the current page and supports moving, resizing and
+undo/redo. In other views, it opens as a new document that can be saved as PDF.
+Paste inside text fields and dialogs keeps its normal behavior. Clipboard text
+and image links are not imported as images. Processing stays on this device.
+
+The separate standalone build is `dist/update-0.1.019/PDFStudio/PDFStudio.exe`;
+existing sessions remain on their current version until closed. Verify the
+paste workflow with `node scripts/verify_clipboard.mjs` (requires the existing
+desktop QA Playwright tools and Microsoft Edge).
+
 ## Interface text cleanup - version 0.1.010
 
 Removed the header subtitle/local badge, sidebar drop/privacy messages, Organize
 output-count/order preview and Save As hint. Advanced sequence and all import,
 ordering, selection and export behavior remain available.
+
+
+### Independent PDF windows (0.1.028)
+
+Right-click an opened PDF in Files and choose **Open in new window**, or drag its
+file row outside the application and release. Both open an independent copy;
+the original stays open. Dragging back inside, Escape and pointer cancellation
+leave the workspace unchanged. The menu is also available with Shift+F10.
+
+The new window receives the PDF, editable annotations, image assets, undo/redo
+history, page arrangement, template profile and reading position. Pending source
+text drafts must be prepared as PDF first. Excel batch data is not transferred.
+The temporary local transfer is independent of the original workspace and is
+removed after import. Opening a separate window explicitly bypasses Explorer
+window reuse; closing it restores the preceding window as the Explorer target.
+
+With a file row focused, Up/Down selects the neighbouring file, keeps keyboard
+focus in Files and scrolls the selected row into view. Navigation stops at the
+first/last file. PDF-view arrow keys and text inputs retain their existing behavior.
+
+
+### Faster additional windows (0.1.029)
+
+Drag-out and Open in new window reuse the already loaded native GUI runtime.
+Each window still has a separate local server, authorization token, temporary
+workspace and editable document state. Closing the original window leaves other
+windows open. MuPDF work is serialized across windows because its native engine
+is not thread-safe. Explicit --new-window from the command line remains available
+for a separate process.
+
+
+### Cold-start window host (0.1.030)
+
+Windows builds enter through a small compiled WebView2 host instead of loading
+Python and then the Python/.NET window bridge at launch. The host starts the local
+document engine and WebView2 concurrently. A single PDF up to 8 MB prepares in
+parallel with the browser; batches and conversions retain the deferred loading
+flow. The first page includes the initial configuration and preloads reader code
+when a document is opening. Additional windows share the native host but retain
+their independent document workspaces.
+Document processing, clipboard imports and exports remain local. Browser storage
+uses a temporary InPrivate profile. Closing the last window keeps the workspace,
+including unsaved edits, ready in the system tray and suspends its renderer.
+Double-click another PDF or choose **Open PDF Studio** in the tray to return.
+**Exit PDF Studio** in the tray, or the app's Quit button, fully closes it using
+the existing save reminder. No automatic Windows-startup service is installed.
+Explorer handoff runs in the native entry point before loading another GUI or
+Python engine.
+
+`python scripts/measure_native_startup.py <PDFStudio.exe> --require-first-page`
+measures an isolated native launch with a synthetic PDF, including its first
+painted page; it closes its own test session. `PDFSTUDIO_TRACE_STARTUP=1` enables
+local stage messages without recording document contents. The native host is
+rebuilt by `scripts/build_native_host.py` using the installed Windows .NET compiler
+and the WebView2 SDK files already supplied with the build environment.
+
+### PowerPoint import and desktop Save As (0.1.034)
+
+PPT and PPTX files use Microsoft PowerPoint's direct PDF export when installed.
+The converter opens a private read-only copy without a presentation window,
+disables macros while opening, restores the previous automation setting, and
+closes only its own presentation. Existing PowerPoint sessions remain open.
+The bundled LibreOffice converter remains the fallback when PowerPoint is
+unavailable, fails, or does not finish within 60 seconds. Cancellation returns
+promptly; a pending Office call finishes its own cleanup in the background.
+No Office documents leave the device.
+
+Desktop Save As now opens the Windows dialog directly from the native window
+host, owned by the requesting PDF Studio window. It no longer launches a second
+Python engine for that dialog. Saving a converted presentation copies the
+already prepared PDF; it does not convert the presentation again. Cancelling
+keeps the result available to save again, and existing destination files remain
+protected by the numbered-filename behavior.
+
+`python scripts/benchmark_powerpoint.py` compares both converters with a
+synthetic nine-slide deck and verifies page count, text, and source preservation.
+
+
+### Read highlights and comments (0.1.035)
+
+In Read, select part of a line or several lines and choose **Add comment**.
+For scanned text or empty space, choose **Horizontal highlight**, then drag
+left or right across the page. Click a highlight or its numbered comment
+marker to focus the matching comment. Click a comment row to bring its highlight
+into view. Use the pencil or trash icon to edit or remove a visible comment.
+
+The panel starts in **Show one comment** mode. Use the grouped icons to switch to
+**Show selected comments** and check the rows to display, or **Show all comments**.
+The chosen view controls both comment text and its page marks. The Read menu also
+lets you switch between **Highlights only**, **Icons only**, and **Hide everything**.
+
+**Save PDF with comments** (or Read's **Save as PDF**) saves a new PDF copy
+with editable standard highlight annotations and attached notes. Reopen that
+copy in PDF Studio to restore the independent comment layer. Other readers
+may display annotations differently. Source files and unrelated PDF annotations
+are preserved. Session drafts survive switching modes and reloading the UI;
+fully exiting still requires saving a PDF copy. Closing a document with changed
+comments uses the existing discard-edits reminder.
+
+Before using editor or organize exports, save and reopen the commented PDF;
+those derived exports do not include unsaved Read comment drafts. Text/layout
+regeneration is blocked while the current source preview has comments so notes
+cannot silently move to different content. Save the annotated PDF and reopen
+the original source as a separate document to change its layout.
+
+Focused verification: `python -m pytest tests/test_read_comments.py` and
+`node scripts/verify_read_comments.mjs`. The latter uses synthetic PDFs and
+checks two-way focus, multiline selection, areas, visibility, editing, UI reload,
+PDF reopening, close protection, responsive layout and source preservation.
+
+
+### Compact highlighter reading (0.1.036)
+
+Read defaults to **Highlights only**, without icons over the text. **Icons only**
+and **Hide everything** are separate, exclusive views. Find comment tools under
+**... > Comments**; the permanent comment toolbar has been removed. Selecting
+text offers a small contextual **Add comment** action.
+
+Hover over a highlight to read its comment above the text while the panel stays
+hidden. Hover over the popup to use its actions, or dismiss it with Escape.
+Keyboard users can focus a highlight and Tab into the preview; Escape returns
+to the highlight. Clicking a highlight or its preview's **Open panel** links it
+to the comment panel. Drag the panel's left separator to adjust its width, or
+focus the separator and use Left/Right. The preferred width stays on this device.
+
+Edit a comment to choose a palette or custom highlight color; colors survive
+saving and reopening the PDF. Highlights use transparent, softly shaped strokes
+without selection-box borders. The horizontal highlighter shows its stroke as
+you drag across blank space.
+
+Remove a comment from its popup or panel. **Undo comment change** and **Redo
+comment change** are in the comment menu; Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) work
+when focused in Read, without intercepting text editing. Undo applies to adding,
+editing, recoloring and removing notes, and survives UI reloads in the current
+local session. History is bounded (50 changes and 4 MB per stack) and is not
+embedded in saved PDFs. Successful source-layout replacement clears old comment
+history so old positions cannot be restored onto a different layout.

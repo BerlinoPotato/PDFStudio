@@ -6,7 +6,7 @@ import hashlib
 import threading
 import uuid
 
-import fitz
+from . import pdf_backend as fitz
 
 from .source_formats import MAX_TEXT_BYTES, formatted_html, layout_options
 from .source_worker import render_pdf
@@ -29,6 +29,9 @@ class SourceJobs:
                 raise ValueError("This document already has a fixed PDF layout.")
             if content is not None and (not isinstance(content, str) or len(content.encode("utf-8")) > MAX_TEXT_BYTES):
                 raise ValueError("Use a text draft below 8 MB.")
+            from .read_comments import get_comments
+            if document.pages and get_comments(self.workspace, key):
+                raise ValueError("This PDF preview has comments. Save a PDF copy with comments, then open the original source as a new document before changing text or layout.")
             source = document.source
             layout = layout_options(options or source.layout)
             key_id = uuid.uuid4().hex
@@ -66,8 +69,21 @@ class SourceJobs:
             document = self.workspace.document(document_id, pdf=False)
             if document.revision != revision:
                 raise ValueError("The document changed. Review it before refreshing its preview.")
+            from .read_comments import get_comments
+            if document.pages and get_comments(self.workspace, document_id):
+                raise ValueError("Comments were added to the current preview. Save a PDF copy with comments before changing its layout. The current preview is preserved.")
+            document.read_comments = None
+            document.read_has_annotations = False
+            document.read_comments_past.clear()
+            document.read_comments_future.clear()
+            document.read_comments_dirty = False
+            (self.workspace.root / (document.id + '-read-layer.pdf')).unlink(missing_ok=True)
             document.path, document.pages, document.source = path, pages, source
             document.revision, document.fingerprint = revision + 1, fingerprint
+            document.original_path = path
+            document.original_owned = True
+            document.original_stamp = ()
+            document.size = path.stat().st_size
             state["_result"] = None
             return document.public()
 

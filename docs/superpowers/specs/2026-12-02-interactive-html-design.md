@@ -20,6 +20,8 @@ Edit opens a native destination prompt. A standalone document becomes a new HTML
 
 Use a script-disabled editing surface with identifiable source elements. Apply changes narrowly to the source in the working copy so scripts, comments, unrelated markup and links survive. Support text, bold, italic, lists, headings, text size, text and background colors, and insertion of a rounded pill with editable text. Reorder blocks within their flow container. Move positioned slide objects within their positioning container. Provide keyboard move controls and undo/redo. Preview runs the current working revision in isolation. Prompt about unsaved edits when closing.
 
+For text and background independently, offer named presets, a freeform color map, and exact six-digit hex entry. Preview the selected color on the element.
+
 For local htmx fragments, record the originating resource and map an editable element back to its source before applying an edit. Label the target filename. Generated content with ambiguous ownership is view-only. Save writes to the selected working copy, detects external changes, and protects the last saved revision on failure. Reopen the entry file to verify persistence.
 
 ## Delivery and acceptance

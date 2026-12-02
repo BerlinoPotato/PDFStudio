@@ -10,8 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
-import fitz
-from openpyxl import load_workbook
+from . import pdf_backend as fitz
 
 from .engine import edit, timestamp
 from .storage import Workspace, safe_name
@@ -24,6 +23,7 @@ def spreadsheet(data: bytes, name: str, sheet: str | None = None) -> dict:
         raw = list(reader)
         sheets = ["CSV"]
     else:
+        from openpyxl import load_workbook
         workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
         try:
             sheets = workbook.sheetnames

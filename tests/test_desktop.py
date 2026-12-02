@@ -7,7 +7,7 @@ from pdfstudio.desktop import DesktopHost
 
 class FakeWindow:
     def __init__(self):
-        self.events = SimpleNamespace(closing=Event())
+        self.events = SimpleNamespace(closing=Event(), loaded=Event(), closed=Event())
         self.handled = True
         self.confirmed = False
         self.destroyed = False
@@ -29,6 +29,9 @@ class FakeWindow:
 
 
 class Event:
+    def is_set(self):
+        return False
+
     def __iadd__(self, callback):
         self.callback = callback
         return self
@@ -86,3 +89,53 @@ def test_remembered_quit_choice_also_applies_to_the_title_bar(tmp_path):
     desktop.request_close()
     assert desktop.window.destroyed and desktop.approved.is_set()
     assert not desktop.window.dialogs and not desktop.window.scripts
+
+
+def test_external_open_restores_minimized_window_and_signals_interface():
+    desktop = host()
+    calls = []
+    desktop.window.restore = lambda: calls.append('restore')
+    desktop.window.show = lambda: calls.append('show')
+    desktop.minimized = True
+    desktop.activate()
+    assert calls == ['restore', 'show']
+    assert 'pdfstudio:open-files' in desktop.window.scripts[-1]
+
+
+def test_additional_window_reuses_gui_and_survives_original_close(tmp_path, monkeypatch):
+    import fitz
+    from werkzeug.serving import make_server
+    from pdfstudio.app import create_app
+    from pdfstudio.desktop import DesktopWindows
+    from pdfstudio.window_transfer import create_transfer
+    monkeypatch.setattr('subprocess.Popen', lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError('Must not start another process')))
+    native_windows = []
+    def create(*args, **kwargs):
+        window = FakeWindow()
+        native_windows.append(window)
+        return window
+    manager = DesktopWindows(SimpleNamespace(settings={}, create_window=create))
+    app = create_app(tmp_path, testing=True)
+    workspace = app.extensions['workspace']
+    server = make_server('127.0.0.1', 0, app, threaded=True)
+    try:
+        manager.add(app, f'http://127.0.0.1:{server.server_port}', server)
+        with fitz.open() as pdf:
+            pdf.new_page()
+            doc = workspace.import_bytes(pdf.tobytes(), 'native.pdf')
+        key = create_transfer(workspace, doc.id, {'page': 1})
+        app.extensions['new_window'](key)
+        assert len(native_windows) == 2
+        second = manager.sessions[1]['app']
+        assert second.extensions['workspace'] is not workspace
+        assert second.extensions['workspace'].lock is workspace.lock
+        manager.close(manager.sessions[0])
+        assert not workspace.root.exists()
+        client = second.test_client()
+        headers = {'X-Studio-Token': second.config['STUDIO_TOKEN']}
+        result = client.post('/api/launch', json={}, headers=headers)
+        assert result.status_code == 200 and result.json['documents'][0]['name'] == 'native.pdf'
+        assert second.extensions['workspace'].root.exists()
+    finally:
+        manager.close_all()
+    assert not second.extensions['workspace'].root.exists()

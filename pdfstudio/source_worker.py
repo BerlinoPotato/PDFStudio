@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unicodedata
 
-import fitz
+from . import pdf_backend as fitz
 from PIL import Image
 
 from .source_formats import layout_options

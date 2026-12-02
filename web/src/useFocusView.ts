@@ -44,6 +44,8 @@ export function useFocusView(pages:RefObject<HTMLDivElement|null>,toolbar:RefObj
    // A real modal above the reader owns Escape and keyboard focus first.
    const modal=document.querySelector('dialog[open]');
    if(modal&&!modal.contains(pages.current))return;
+   if((event.target as Element)?.closest?.('[role="menu"]'))return;
+   if(event.key==='Escape'&&(event.target as Element)?.closest?.('.reader-search:not([hidden])'))return;
    if(event.key==='Escape'){
     event.preventDefault();event.stopImmediatePropagation();change(false);
    }else if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'){
@@ -70,7 +72,7 @@ export function useFocusView(pages:RefObject<HTMLDivElement|null>,toolbar:RefObj
   toolbarClick(event:ReactMouseEvent<HTMLDivElement>){
    // Mouse buttons return control to the document. Keyboard navigation and
    // active fields keep their focus, so controls never disappear while typing.
-   if(active&&event.detail>0&&(event.target as HTMLElement).closest('button'))pages.current?.focus({preventScroll:true});
+   if(active&&event.detail>0&&(event.target as HTMLElement).closest('button:not([aria-haspopup="menu"])'))pages.current?.focus({preventScroll:true});
   },
  };
 }

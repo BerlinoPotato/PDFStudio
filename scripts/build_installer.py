@@ -26,7 +26,7 @@ def main():
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'dist/installers')
     args = parser.parse_args()
     bundle = args.bundle.resolve()
-    required = ['PDFStudio.exe', '_internal/web/dist/index.html',
+    required = ['PDFStudio.exe', 'PDFStudioEngine.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll', '_internal/vendor/native-host/PDFStudioHost.exe', '_internal/vendor/native-host/WebView2Loader.dll', '_internal/web/dist/index.html',
                 '_internal/web/dist/branding/pdfstudio.ico',
                 '_internal/vendor/libreoffice/program/soffice.com',
                 '_internal/vendor/prerequisites/VC_redist.x64.exe',
@@ -35,6 +35,8 @@ def main():
                 '_internal/vendor/prerequisites/MicrosoftEdgeWebView2RuntimeInstallerX64.exe',
                 '_internal/webview/lib/Microsoft.Web.WebView2.Core.dll']
     missing = [name for name in required if not (bundle / name).is_file()]
+    if not (bundle / '_internal/vendor/native-host/PowerPointConverter.exe').is_file():
+        missing.append('_internal/vendor/native-host/PowerPointConverter.exe')
     python_dll = f'python{sys.version_info.major}{sys.version_info.minor}.dll'
     if not (bundle / '_internal' / python_dll).is_file():
         missing.append('_internal/' + python_dll)

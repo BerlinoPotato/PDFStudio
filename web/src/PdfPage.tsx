@@ -36,6 +36,7 @@ export function PdfPage({pdf,number,width,rotation=0,text=true,query='',quality=
    front.width=buffer.width;front.height=buffer.height;
    front.getContext('2d')!.drawImage(buffer,0,0);
    setFrame({page,viewport});
+   window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{if(!canceled)window.dispatchEvent(new window.Event('pdfstudio:first-page'));}));
    onReady?.(front,viewport.width,viewport.height);
   })().catch(e=>{if(!canceled&&e.name!=='RenderingCancelledException')setError(e.message);}).finally(()=>{
    buffer.width=0;buffer.height=0;

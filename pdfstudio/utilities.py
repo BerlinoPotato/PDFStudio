@@ -13,8 +13,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-import fitz
-from openpyxl import Workbook
+from . import pdf_backend as fitz
 
 from .engine import page_range
 from .storage import Workspace, app_root, safe_name
@@ -26,6 +25,9 @@ def office_binary():
     configured = os.environ.get("PDFSTUDIO_SOFFICE")
     candidates = [Path(configured)] if configured else []
     candidates += [root / "program" / "soffice.com", root / "program" / "soffice.exe"]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
     if root.exists():
         candidates += list(root.glob("*/program/soffice.com")) + list(root.glob("**/program/soffice.exe"))
     available = shutil.which("soffice")
@@ -35,6 +37,15 @@ def office_binary():
 
 
 def office_to_pdf(source: Path, destination: Path, *, cancel=None):
+    if source.suffix.lower() in {'.ppt', '.pptx'}:
+        from .powerpoint import powerpoint_to_pdf
+        output = powerpoint_to_pdf(source, destination, cancel=cancel)
+        if output is not None:
+            return output
+    return libreoffice_to_pdf(source, destination, cancel=cancel)
+
+
+def libreoffice_to_pdf(source: Path, destination: Path, *, cancel=None):
     binary = office_binary()
     if not binary:
         raise ValueError("The local Office converter is not bundled yet. Run the runtime preparation step; no Microsoft Office is required.")
@@ -75,6 +86,7 @@ def tables_export(tables: list[dict], format="xlsx"):
         raise ValueError("No tables were detected. Try text-aligned detection, another page range, or use a PDF with selectable text.")
     out = io.BytesIO()
     if format == "xlsx":
+        from openpyxl import Workbook
         wb = Workbook()
         summary = wb.active
         summary.title = "Summary"

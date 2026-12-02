@@ -35,6 +35,13 @@ def texts(data):
         return [p.get_text() for p in pdf]
 
 
+def test_ordinary_pdf_open_preserves_exact_bytes_without_recompression(workspace):
+    raw = pdf_bytes('Fast opening', 4)
+    document = workspace.import_bytes(raw, 'ordinary.pdf')
+    assert document.path.read_bytes() == raw
+    assert len(document.pages) == 4
+
+
 def obj(kind="text", **kwargs):
     return dict(id="field", type=kind, name="Test field", page=1, scope="current", x=.1, y=.3, w=.65, h=.15, angle=0, fontSize=18, font="Sarabun", align="left", color="#20365b", opacity=1, value="ADDED TEXT", sourceType="constant", column="", **kwargs)
 
@@ -335,6 +342,32 @@ def api_client(tmp_path):
     app.extensions["workspace"].close()
 
 
+def test_save_converted_pdf_uses_window_dialog_and_cached_pdf(api_client, tmp_path, monkeypatch):
+    app, client, headers = api_client
+    workspace = app.extensions['workspace']
+    raw = pdf_bytes('Already converted', 9)
+    source = tmp_path / 'converted.pdf'
+    source.write_bytes(raw)
+    doc = workspace.import_pdf(source, 'Slides.pdf', 'office')
+    def unexpected(*args, **kwargs):
+        pytest.fail('Save must not reconvert or launch the Python dialog helper')
+    monkeypatch.setattr(utilities, 'office_to_pdf', unexpected)
+    monkeypatch.setattr('pdfstudio.dialogs.choose_save', unexpected)
+    artifact = client.post('/api/export/original', json={'id': doc.id}, headers=headers).json
+    app.extensions['choose_save'] = lambda *args: None
+    assert client.post('/api/save', json=artifact, headers=headers).json['cancelled']
+    destination = tmp_path / 'Saved slides.pdf'
+    calls = []
+    app.extensions['choose_save'] = lambda *args: calls.append(args) or str(destination)
+    saved = client.post('/api/save', json=artifact, headers=headers)
+    assert saved.status_code == 200 and not saved.json['cancelled']
+    assert calls[0][0] == 'Slides.pdf' and destination.read_bytes() == raw
+    # Retrying the same result preserves existing files and still does no conversion.
+    again = client.post('/api/save', json=artifact, headers=headers).json
+    assert again['name'] == 'Saved slides_2.pdf'
+    assert Path(again['path']).read_bytes() == destination.read_bytes() == raw
+
+
 def test_api_auth_origin_and_multi_upload(api_client):
     app,client,headers = api_client
     assert client.post('/api/documents').status_code == 403
@@ -360,3 +393,62 @@ def test_native_save_cancel_and_existing_file_never_overwritten(api_client,tmp_p
     assert result.json['name'] == 'source_2.pdf'
     assert source.read_bytes() == b'ORIGINAL'
     assert (tmp_path/'source_2.pdf').read_bytes() == pdf_bytes() or (tmp_path/'source_2.pdf').stat().st_size > 100
+
+
+@pytest.mark.parametrize("as_asset", [False, True])
+def test_save_clipboard_png_preserves_pixels_alpha_and_uses_save_as(api_client, tmp_path, monkeypatch, as_asset):
+    app, client, headers = api_client
+    workspace = app.extensions['workspace']
+    image = Image.new('RGBA', (37, 23), (40, 90, 170, 83))
+    raw = io.BytesIO()
+    image.save(raw, format='PNG')
+    original = raw.getvalue()
+    if as_asset:
+        asset = workspace.add_asset(original, 'Clipboard.png')
+        body = {'assetId': asset['id'], 'name': 'Clipboard.png'}
+    else:
+        doc = workspace.import_bytes(original, 'Clipboard.png')
+        body = {'id': doc.id}
+        assert doc.source_path.read_bytes() == original
+    response = client.post('/api/export/image', headers=headers, json=body)
+    assert response.status_code == 200
+    artifact = response.json
+    assert artifact['name'] == 'Clipboard.png'
+    assert client.get(artifact['url'], headers=headers).data == original
+    calls = []
+    monkeypatch.setattr('pdfstudio.dialogs.choose_save', lambda name, folder: calls.append(name))
+    assert client.post('/api/save', headers=headers, json={'id': artifact['id']}).json['cancelled']
+    assert calls == ['Clipboard.png']
+    destination = tmp_path / 'my screenshot.png'
+    destination.write_bytes(b'Existing file')
+    monkeypatch.setattr('pdfstudio.dialogs.choose_save', lambda *args: str(destination))
+    saved = client.post('/api/save', headers=headers, json={'id': artifact['id']})
+    assert saved.json['name'] == 'my screenshot_2.png'
+    assert destination.read_bytes() == b'Existing file'
+    assert (tmp_path / 'my screenshot_2.png').read_bytes() == original
+    if not as_asset:
+        source = doc.source_path
+        assert client.delete('/api/documents/' + doc.id, headers=headers).status_code == 200
+        assert not source.exists()
+    assert client.get(artifact['url'], headers=headers).data == original
+
+
+def test_save_jpeg_as_png_keeps_original_resolution_and_decoded_pixels(api_client):
+    app, client, headers = api_client
+    raw = io.BytesIO()
+    Image.new('RGB', (45, 31), (120, 60, 210)).save(raw, format='JPEG')
+    doc = app.extensions['workspace'].import_bytes(raw.getvalue(), 'photo.jpg')
+    result = client.post('/api/export/image', headers=headers, json={'id': doc.id})
+    assert result.status_code == 200 and result.json['name'] == 'photo.png'
+    with Image.open(io.BytesIO(client.get(result.json['url'], headers=headers).data)) as exported, Image.open(io.BytesIO(raw.getvalue())) as original:
+        assert exported.format == 'PNG'
+        assert exported.size == original.size
+        assert exported.tobytes() == original.tobytes()
+
+
+def test_image_export_rejects_non_images_and_unknown_ids(api_client):
+    app, client, headers = api_client
+    doc = app.extensions['workspace'].import_bytes(pdf_bytes(), 'document.pdf')
+    for body in ({}, {'id': doc.id}, {'assetId': '../../private.png'}, {'id': doc.id, 'assetId': 'x'}):
+        assert client.post('/api/export/image', headers=headers, json=body).status_code == 400
+    assert client.post('/api/export/image', json={'id': doc.id}).status_code == 403

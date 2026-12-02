@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interactive HTML · PDFStudio design review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf2f7;color:#172d44;font:16px/1.55 "Source Sans 3","Segoe UI",sans-serif}main,header{max-width:1040px;margin:auto;padding:24px clamp(16px,4vw,48px)}header{display:flex;justify-content:space-between;border-bottom:1px solid #bed0dc;color:#354c60;gap:14px}main{padding-bottom:72px}h1,h2,h3,p{margin:0 0 .65em}h1{font-size:clamp(34px,5.5vw,60px);line-height:1.04;letter-spacing:-.045em;max-width:720px;margin-top:24px}h2{font-size:26px;letter-spacing:-.03em;margin-top:32px}p{max-width:75ch}.intro{font-size:20px}.demo{margin:20px 0;background:white;border:1px solid #aabbc9;border-radius:12px;overflow:hidden}.bar,.controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 18px}.bar{background:#203e58;color:white;justify-content:space-between}.bar small{color:#d0eaf0}article{padding:24px clamp(18px,5vw,56px);min-height:210px}article h3{font:600 clamp(24px,4vw,38px)/1.15 Georgia,serif;margin:.3em 0}.pill{display:inline-block;border-radius:2em;padding:2px 13px;background:#def1ed;color:#164c42;overflow-wrap:anywhere;max-width:100%}.controls{background:#f4f7fa;border-top:1px solid #c6d2dc}button,input,select{font:inherit}button,select,input[type=text]{border:1px solid #9badbe;border-radius:6px;background:white;color:#172d44;padding:6px 12px}button{cursor:pointer}button:hover{background:#e9f3f6}.primary{background:#135767;color:white;border-color:#135767}.primary:hover{background:#124654}.hint{color:#465c70;font-size:.94rem}label{display:inline-flex;align-items:center;gap:7px}input[type=text]{width:9em}button:focus-visible,input:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid #2374aa;outline-offset:2px}details{padding:14px 2px;border-top:1px solid #b6c6d3}summary{cursor:pointer;font-weight:650}details p{padding:10px 0 0 18px;margin:0}code{overflow-wrap:anywhere}#mode{font-weight:bold}#notice{margin:0;padding:12px 18px;border-top:1px solid #c6d2dc}.steps{padding-left:23px}.steps li{margin:6px 0}[hidden]{display:none!important}@media(max-width:480px){header{font-size:14px}.controls{align-items:flex-start}.bar{align-items:flex-start;flex-direction:column}}
+</style>
+<header><strong>PDFStudio</strong><span>Design for approval · 2 Dec 2026</span></header>
+<main>
+<h1>Open HTML where it lives. Edit a copy.</h1>
+<p class="intro">Drop any HTML file to play it from disk. Choose <strong>Edit</strong> when you want to change the text, layout or labels.</p>
+<h2>Try the proposed flow</h2>
+<p class="hint">This example simulates a desktop session. All changes stay on this page until you reload.</p>
+<section class="demo" aria-label="Interactive design example">
+<div class="bar"><strong id="filename">Training Brief.htm</strong><span id="mode">Original · Read-only</span></div>
+<article><span class="pill" id="pill">Orientation</span><h3>Workshop safety</h3><p>Where is the assembly point?</p><button id="answerButton" aria-expanded="false" aria-controls="answer">Show answer</button><p id="answer" hidden>The assembly point is beside the north gate.</p></article>
+<div class="controls" id="play"><button class="primary" id="edit">Edit</button></div>
+<div class="controls" id="prompt" hidden><strong>Create an editable project copy?</strong><span>Keep the page and its linked files together.</span><button class="primary" id="copy">Create example copy</button><button id="cancel">Keep viewing</button></div>
+<div class="controls" id="tools" hidden>
+<label>Pill text <input type="text" id="labelText" value="Orientation" maxlength="40"></label>
+<label>Size <select id="size"><option>16</option><option>20</option><option>24</option></select></label>
+<label>Apply color to <select id="target"><option value="backgroundColor">Background</option><option value="color">Text</option></select></label>
+<label>Preset <select id="preset"><option value="">Custom</option></select></label>
+<label>Color map <input type="color" id="map" value="#def1ed"></label>
+<label>Hex <input type="text" id="hex" value="#def1ed" maxlength="7" spellcheck="false"></label>
+<button id="preview" class="primary">Preview copy</button></div>
+<p class="hint" id="notice" role="status">Play the lesson or choose Edit.</p>
+</section>
+<noscript><p>The example needs JavaScript. You can still expand each design decision below.</p></noscript>
+<h2>Decisions to approve</h2>
+<details><summary>Open the exact file you drop, with nearby assets loaded automatically</summary><p>On Windows desktop, a native drop retains the path of any .html or .htm file. Links resolve from their original locations. Root-relative links start at the entry directory. Dropping mixed file types still opens the other documents through the existing import flow. Browser-only sessions offer static import and explain the desktop option.</p><p>The existing static preview supports reading and PDF preparation. Requiring a folder copy before playback would add a step and duplicate media. Direct local playback preserves the one-gesture flow.</p></details>
+<details><summary>Run slides, media and local htmx interactions in read-only mode</summary><p>Local scripts, styles, images, nested pages, audio, video and htmx GET requests load as needed. In the example, Show answer represents loading <code>answers/lesson1.html</code> after the click. Server-backed actions and online assets require services outside the offline viewer. Saving quiz progress between sessions is deferred.</p><p>Each project gets an isolated WebView2 context and origin. Page scripts have no access to Studio credentials, native messaging, Windows programs, disk writes, device permissions, file pickers, internet or loopback services.</p></details>
+<details><summary>Ask once when a page needs another folder</summary><p>Studio checks the real disk location, including junctions. For a shared folder outside the entry folder, show the asset and folder before granting read access for that session. Locate file handles a moved asset. Other content stays usable. Closing the document stops playback and releases access.</p></details>
+<details><summary>Copy on Edit, then save future changes to that copy</summary><p>A standalone page gets a new HTML file. For a project, show source folders, size and destination. Let the user choose a narrower project folder when necessary. Keep relative paths and files used later during playback. Reject collisions and overlapping destinations. Canceling or a failed copy preserves the original.</p><p>Preview the current revision. Warn on unsaved changes or an external file change, and protect the last saved revision if a write fails.</p></details>
+<details><summary>Format text, insert a pill, and move objects within their layout</summary><p>Edit source-backed text, headings, lists, bold, italic, size, text color and background color. Insert a rounded pill with editable text. Article blocks move in reading order. Positioned slide objects move inside their positioning container. Include keyboard movement and undo/redo.</p><p>Scripts pause during editing. Update only the identified source so links, comments and scripts survive. For a local htmx answer, show its fragment filename and write the edit there. Generated text with ambiguous ownership stays view-only.</p></details>
+<h2>Delivery order</h2>
+<ol class="steps"><li><strong>Desktop playback.</strong> Verify offline drop, navigation, media seeking, local htmx, folder grants and isolation in the packaged app.</li><li><strong>Visual editing.</strong> Verify formatting, pills, both movement styles, undo and save/reopen. Check the original files after editing and cancellation.</li><li><strong>Fragment editing.</strong> Reopen the lesson and load its edited answer. Check existing PDF workflows, mixed drops and browser static import.</li></ol>
+<p><strong>Approval</strong> · Reply in chat with “Approve the HTML design” or name the decision you want changed.</p>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+let workingCopy = false;
+const palette = {
+  Mint:'#def1ed', Forest:'#164c42', Sky:'#dce9ff', Navy:'#1f4080',
+  Lilac:'#f1e1f0', Plum:'#602855', Gold:'#f5c842', Coral:'#f48674',
+  Crimson:'#ad2146', Teal:'#167d80', White:'#ffffff', Ink:'#172d44'
+};
+const selectedColors = {backgroundColor:palette.Mint, color:palette.Forest};
+for (const [name, value] of Object.entries(palette)) byId('preset').add(new Option(name, value));
+function syncColor() {
+  const value = selectedColors[byId('target').value];
+  byId('map').value = byId('hex').value = value;
+  byId('preset').value = Object.values(palette).includes(value) ? value : '';
+  byId('hex').setCustomValidity('');
+}
+function applyColor(value) {
+  const target = byId('target').value;
+  selectedColors[target] = value.toLowerCase();
+  byId('pill').style[target] = value;
+  syncColor();
+}
+syncColor();
+function showMode(panel, message) {
+  for (const name of ['play','prompt','tools']) byId(name).hidden = name !== panel;
+  byId('mode').textContent = workingCopy ? (panel === 'tools' ? 'Working copy · Editing' : 'Working copy · Preview') : 'Original · Read-only';
+  byId('answerButton').disabled = panel !== 'play';
+  byId('notice').textContent = message;
+}
+byId('answerButton').onclick = () => {
+  const answer = byId('answer');
+  answer.hidden = !answer.hidden;
+  byId('answerButton').setAttribute('aria-expanded', String(!answer.hidden));
+  byId('answerButton').textContent = answer.hidden ? 'Show answer' : 'Hide answer';
+  byId('notice').textContent = answer.hidden ? 'Lesson page · Training Brief.htm' : 'Example fragment · answers/lesson1.html';
+};
+byId('edit').onclick = () => {
+  showMode(workingCopy ? 'tools' : 'prompt', workingCopy ? 'Editing the pill in the example copy.' : 'The original stays on disk.');
+  byId(workingCopy ? 'labelText' : 'copy').focus();
+};
+byId('cancel').onclick = () => {showMode('play','Viewing the original.'); byId('edit').focus();};
+byId('copy').onclick = () => {
+  workingCopy = true;
+  byId('filename').textContent = 'Training copy / Training Brief.htm';
+  showMode('tools','Editing the pill in the example copy.');
+  byId('labelText').focus();
+};
+byId('labelText').oninput = event => {byId('pill').textContent = event.target.value;};
+byId('size').onchange = event => {byId('pill').style.fontSize = event.target.value + 'px';};
+byId('target').onchange = syncColor;
+byId('preset').onchange = event => {
+  if (event.target.value) applyColor(event.target.value);
+  else { syncColor(); byId('map').focus(); }
+};
+byId('map').oninput = event => applyColor(event.target.value);
+byId('hex').oninput = event => {
+  const digits = event.target.value.trim().replace(/^#/, '');
+  if (/^[a-f0-9]{6}$/i.test(digits)) applyColor('#' + digits);
+  else event.target.setCustomValidity('Enter six hexadecimal digits, for example #2764AD.');
+};
+byId('preview').onclick = () => {
+  if (!byId('hex').reportValidity()) return;
+  showMode('play','Previewing the edited example copy.');
+  byId('edit').focus();
+};
+</script>
+</html>

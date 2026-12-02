@@ -1,12 +1,13 @@
-type PanOptions = {isHand: () => boolean; scrollTarget?: HTMLElement};
+type PanOptions = {isHand: () => boolean; scrollTarget?: HTMLElement; panEmpty?: boolean};
 
 export function attachDocumentPan(viewport: HTMLElement, options: PanOptions) {
   const win = viewport.ownerDocument.defaultView!;
   const scroll = options.scrollTarget ?? viewport;
   let hovered = false, space = false, pointerDown = false;
   let drag: {id: number; x: number; y: number; left: number; top: number} | null = null;
-  const editing = (target: EventTarget | null) => target instanceof win.HTMLElement && !!target.closest('input,textarea,select,button,a,[contenteditable="true"],[role="textbox"]');
+  const editing = (target: EventTarget | null) => target instanceof win.Element && !!target.closest('[data-read-comment-hit],input,textarea,select,button,a,[contenteditable="true"],[role="textbox"]');
   const update = () => {
+    viewport.classList.toggle('document-auto-pan', !!options.panEmpty);
     viewport.classList.toggle('document-pan-ready', options.isHand() || space || !!drag);
     viewport.classList.toggle('document-panning', !!drag);
   };
@@ -32,7 +33,10 @@ export function attachDocumentPan(viewport: HTMLElement, options: PanOptions) {
   const down = (event: PointerEvent) => {
     if (event.button !== 0 || event.isPrimary === false || editing(event.target)) return;
     pointerDown = true;
-    if (!space && !options.isHand()) return;
+    const text = event.target instanceof win.Element && event.target.closest('.textLayer span,.textLayer br');
+    // Native text selection (including Shift extension) takes precedence.
+    const empty = options.panEmpty && !text && !event.shiftKey;
+    if (!space && !options.isHand() && !empty) return;
     // Capture before PDF text selection or Fabric's drawing handlers receive it.
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -74,7 +78,7 @@ export function attachDocumentPan(viewport: HTMLElement, options: PanOptions) {
   update();
   return {update, dispose() {
     blur();
-    viewport.classList.remove('document-pan-ready', 'document-panning');
+    viewport.classList.remove('document-pan-ready', 'document-panning', 'document-auto-pan');
     viewport.removeEventListener('pointerenter', enter);
     viewport.removeEventListener('pointerleave', leave);
     viewport.removeEventListener('pointerdown', down, true);

@@ -52,3 +52,70 @@ def test_oversized_shell_batch_is_rejected_before_reading_any_file(tmp_path):
         assert not app.extensions["workspace"].documents
     finally:
         app.extensions["workspace"].close()
+
+
+def test_launch_waits_for_ui_and_repeated_requests_do_not_duplicate(tmp_path):
+    source = tmp_path / 'launch.pdf'
+    with fitz.open() as pdf:
+        pdf.new_page().insert_text((40, 40), 'Deferred launch')
+        source.write_bytes(pdf.tobytes())
+    app = create_app(tmp_path / 'data', testing=True)
+    app.extensions['launch_files'] = (str(source), str(tmp_path / 'missing.pdf'))
+    headers = {'X-Studio-Token': app.config['STUDIO_TOKEN']}
+    try:
+        client = app.test_client()
+        config = client.get('/api/config', headers=headers).json
+        assert config['launchPending'] and not config['documents']
+        assert client.post('/api/launch').status_code == 403
+        first = client.post('/api/launch', headers=headers).json
+        second = client.post('/api/launch', headers=headers).json
+        assert first == second and len(first['documents']) == 1 and len(first['errors']) == 1
+        assert len(app.extensions['workspace'].documents) == 1
+        assert not client.get('/api/config', headers=headers).json['launchPending']
+    finally:
+        app.extensions['workspace'].close()
+
+
+def test_native_preparation_preserves_source_and_is_idempotent(tmp_path):
+    from pdfstudio.launch import start_launch_preparation
+    source = tmp_path / 'early.pdf'
+    with fitz.open() as pdf:
+        pdf.new_page().insert_text((40, 40), 'Prepare while the browser starts')
+        original = pdf.tobytes()
+        source.write_bytes(original)
+    app = create_app(tmp_path / 'data', testing=True)
+    app.extensions['launch_files'] = (str(source),)
+    try:
+        start_launch_preparation(app)
+        app.extensions['launch_worker'].join(timeout=10)
+        assert not app.extensions['launch_worker'].is_alive()
+        assert source.read_bytes() == original
+        headers = {'X-Studio-Token': app.config['STUDIO_TOKEN']}
+        client = app.test_client()
+        config = client.get('/api/config', headers=headers).json
+        assert config['launchedWithFiles'] and not config['launchPending']
+        assert len(config['documents']) == 1
+        assert client.post('/api/launch', headers=headers).json['documents'] == config['documents']
+        assert len(app.extensions['workspace'].documents) == 1
+    finally:
+        app.extensions['workspace'].close()
+
+
+def test_initial_configuration_is_escaped_and_not_cached(tmp_path):
+    import json
+    app = create_app(tmp_path, testing=True)
+    try:
+        with fitz.open() as pdf:
+            pdf.new_page()
+            doc = app.extensions['workspace'].import_bytes(pdf.tobytes(), 'safe.pdf')
+        doc.name = '</script><script>untrusted</script>'
+        response = app.test_client().get('/')
+        html = response.get_data(as_text=True)
+        assert response.headers['Cache-Control'] == 'no-store'
+        payload = html.split('<script id="pdfstudio-bootstrap" type="application/json">')[1].split('</script>')[0]
+        config = json.loads(payload)
+        assert config['token'] == app.config['STUDIO_TOKEN']
+        assert config['documents'][0]['name'] == doc.name
+        assert '<script>untrusted' not in html
+    finally:
+        app.extensions['workspace'].close()

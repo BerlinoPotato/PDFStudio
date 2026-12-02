@@ -8,6 +8,7 @@ from pathlib import Path
 
 from . import utilities
 from .storage import safe_name
+from .images import IMAGE_EXTENSIONS
 from .source_formats import OFFICE_EXTENSIONS, BINARY_EXTENSIONS, MAX_TEXT_BYTES, AUTO_PDF_BYTES, read_source, TextConfirmationRequired
 from .processes import ConversionCancelled, check_cancelled
 
@@ -27,10 +28,13 @@ class ImportJobs:
             self.workspace.check_capacity(len(files))
             key = uuid.uuid4().hex
             folder = self.workspace.root / ("import-" + key)
-            folder.mkdir()
+            folder.mkdir(parents=True)
             try:
                 queued = []
                 for index, file in enumerate(files):
+                    if isinstance(file, Path):
+                        queued.append((file, file.name))
+                        continue
                     name = safe_name(file.filename or "document.pdf")
                     path = folder / (str(index) + Path(name).suffix.lower())
                     file.save(path)
@@ -93,10 +97,10 @@ class ImportJobs:
                     office = path.suffix.lower() in OFFICE_EXTENSIONS
                     self._update(state, phase="converting" if office else "opening", current=name, index=index + 1)
                     self._file_update(state, index, phase="converting" if office else "opening")
-                    # LibreOffice is a separate process; do not hold the MuPDF lock.
+                    # Office conversion runs separately; do not hold the MuPDF lock.
                     output = utilities.office_to_pdf(path, folder / ("converted-" + str(index)), cancel=cancel) if office else None
                     source, pdf_bytes = None, None
-                    if not office and path.suffix.lower() not in {".pdf", ".png", ".jpg", ".jpeg"}:
+                    if not office and path.suffix.lower() not in IMAGE_EXTENSIONS | {".pdf"}:
                         if path.suffix.lower() in BINARY_EXTENSIONS:
                             raise ValueError("This file type is not supported. Other files in the batch can still open.")
                         with path.open("rb") as stream:
@@ -125,7 +129,7 @@ class ImportJobs:
                         self.workspace.reserved_imports -= 1
                         pending -= 1
                         reserved = False
-                        doc = self.workspace.import_source(raw, name, source, pdf_bytes) if source else self.workspace.import_pdf(output, Path(name).stem + ".pdf", "office") if office else self.workspace.import_bytes(path.read_bytes(), name, password)
+                        doc = self.workspace.import_source(raw, name, source, pdf_bytes) if source else self.workspace.import_pdf(output, Path(name).stem + ".pdf", "office") if office else self.workspace.import_pdf(path, name, password=password, reference=True) if path.suffix.lower() == '.pdf' and not path.is_relative_to(folder) else self.workspace.import_bytes(path.read_bytes(), name, password)
                         public = doc.public()
                     with self.lock:
                         state["documents"].append(public)
