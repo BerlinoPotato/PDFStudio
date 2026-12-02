@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>HTML editor</title>
 <style>
 *{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",sans-serif;color:#193747;background:#f0f4f6;height:100vh;display:flex;flex-direction:column}
-header,nav,footer{display:flex;align-items:center;gap:8px;padding:8px 14px;flex-wrap:wrap}header{background:#203e58;color:white}header strong{margin-right:auto}header small{color:#c5dadd}
+header,nav,footer{display:flex;align-items:center;gap:8px;padding:8px 14px;flex-wrap:wrap}header{background:#203e58;color:white}header strong{margin-right:auto}
 nav{background:#fff;border-bottom:1px solid #c2ced5}button,input,select,textarea{font:inherit;color:inherit}button,select,input,textarea{background:white;border:1px solid #a5b4bf;border-radius:5px;padding:4px 8px}
 button{cursor:pointer}button:hover{background:#e2f0f2}button:disabled{opacity:.45;cursor:default}header button{color:#193747}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #4295ac}
 main{display:grid;grid-template-columns:minmax(0,1fr) 255px;min-height:0;flex:1}iframe{width:100%;height:100%;border:0;background:white}aside{border-left:1px solid #c2ced5;padding:16px;overflow:auto}h2{font-size:15px;margin:0 0 10px}
@@ -13,7 +13,7 @@ footer{border-top:1px solid #c2ced5;padding-block:5px}#selection{font-weight:600
 #recordFields label{display:block;font-weight:600;margin:10px 0}#recordFields textarea{display:block;margin-top:3px;font-weight:400}
 #recordList,#layout{max-width:100%}.muted{color:#4d626d}
 </style></head>
-<body><header><strong id="name">Working copy</strong><small id="version"></small><button id="back">Back to reader</button><button id="preview">Preview</button><button id="save">Save</button></header>
+<body><header><strong id="name">Working copy</strong><button id="back">Back to reader</button><button id="preview">Preview</button><button id="save">Save</button></header>
 <nav aria-label="Source and history"><label>Layout <select id="layout"><option value="live">Full page</option><option value="static">Source elements</option></select></label><label>Source <select id="src"></select></label><button id="open">Open source</button><button id="undo">Undo</button><button id="redo">Redo</button></nav>
 <main><iframe title="Script-disabled page layout" id="canvas" sandbox="allow-same-origin" srcdoc="<!doctype html><meta charset=utf-8><body></body>"></iframe>
 <aside><section id="recordTools"><h2>Record inspector</h2><p id="recordHelp"></p><select aria-label="Choose a record" id="recordList"></select><div id="recordFields"></div><button id="applyRecord">Apply changes</button><p class="muted">Record edits apply to one item. Source elements edits the page’s static markup. Generated templates and shared script styles require a source-code change.</p></section>
@@ -266,7 +266,7 @@ chrome.webview.addEventListener('message',({data:m})=>{
   if(m.type==='load'){
     revision++; model=new HtmlEdit.EditSource(m.source,m.documentUrl,!m.entry);baseline=m.source;file=m.name;entry=m.entry;selected=null;draft=false;sheetText=[];
     recordIndex=0;recordDraft=false;renderedSource=null;
-    $('name').textContent=file;$('version').textContent=m.version;setLayout(model.scripted && m.entry?'live':'static');draw();
+    $('name').textContent=file;setLayout(model.scripted && m.entry?'live':'static');draw();
     status(live?'Editing working copy':'Choose an element to edit.');
     if(model.stylesheets.length)post({type:'sheets',revision,refs:model.stylesheets.slice(0,32)});
   }else if(m.type==='record'){chooseRecord(m.index)}

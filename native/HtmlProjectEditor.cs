@@ -128,7 +128,7 @@ internal sealed class HtmlProjectEditor : Form
         string source=copy.ReadText(path);
         activePath=path;
         Post(new {type="load",source=source,documentUrl=referenceContext.AbsoluteUri,name=path.Substring(copy.RootPath.TrimEnd('\\').Length+1),
-            entry=String.Equals(path,copy.EntryPath,StringComparison.OrdinalIgnoreCase),version="v"+typeof(HtmlProjectEditor).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion});
+            entry=String.Equals(path,copy.EntryPath,StringComparison.OrdinalIgnoreCase)});
     }
     bool ConfirmLeave(bool dirty,string source)
     {

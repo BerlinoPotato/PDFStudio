@@ -4,10 +4,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import tempfile
 import time
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 from urllib.request import build_opener, ProxyHandler, Request
 import wave
 
@@ -238,12 +240,111 @@ def studio_window(pid):
     return windows[0]
 
 
-def run(exe, source, htmx, dialogs, expected_version=None):
+def verify_document(viewer, click_selector, result_selector, image_selector=None):
+    """Check the supplied document through the reader's real rendering and event path."""
+    session = viewer.context.new_cdp_session(viewer)
+    errors = set()
+
+    def record(event):
+        entry = event["entry"]
+        if entry["level"] == "error":
+            # Report the failure class without logging document contents or URLs.
+            message = entry["text"].lower()
+            if "content security policy" in message:
+                kind = "blob script" if "blob:" in message and "script" in message else "resource"
+                errors.add(f"Content Security Policy blocked {kind}")
+            elif entry["source"] == "network":
+                name = Path(unquote(urlsplit(entry.get("url", "")).path)).name
+                if name == "favicon.ico":
+                    resource = "favicon"
+                elif "{{" in name:
+                    resource = "unexpanded template reference"
+                else:
+                    suffix = Path(name).suffix.lower()
+                    resource = suffix if re.fullmatch(r"\.[a-z0-9]{1,6}", suffix) else "extensionless resource"
+                reason = re.search(r"net::err_[a-z_]+|status of [0-9]{3}", message)
+                errors.add(f"{resource} network error ({reason.group(0) if reason else 'unspecified'})")
+            else:
+                errors.add(entry["source"] + " error")
+
+    session.on("Log.entryAdded", record)
+    session.send("Log.enable")
+    def visible_content():
+        return viewer.evaluate("""() => {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            const bounds = [];
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.textContent.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                for (const rect of range.getClientRects()) {
+                    const x = (rect.left + rect.right) / 2, y = (rect.top + rect.bottom) / 2;
+                    if (rect.width > 1 && rect.height > 1 && x >= 0 && x < innerWidth && y >= 0 && y < innerHeight
+                        && node.parentElement.checkVisibility({opacityProperty: true, visibilityProperty: true})) {
+                        bounds.push(rect);
+                    }
+                }
+            }
+            const images = [...document.images].filter(img => {
+                const rect = img.getBoundingClientRect();
+                return rect.right > 0 && rect.left < innerWidth && rect.bottom > 0 && rect.top < innerHeight
+                    && rect.width > 0 && rect.height > 0 && img.checkVisibility({opacityProperty: true, visibilityProperty: true});
+            });
+            return {
+                viewport: [innerWidth, innerHeight],
+                visibleTextRects: bounds.length,
+                visibleImageDimensions: images.map(img => {
+                    const rect = img.getBoundingClientRect();
+                    return [Math.round(rect.width), Math.round(rect.height), img.naturalWidth, img.naturalHeight];
+                }),
+                textBounds: bounds.length ? [
+                    Math.floor(Math.min(...bounds.map(r => r.left))),
+                    Math.floor(Math.min(...bounds.map(r => r.top))),
+                    Math.ceil(Math.max(...bounds.map(r => r.right))),
+                    Math.ceil(Math.max(...bounds.map(r => r.bottom)))
+                ] : []
+            };
+        }""")
+
+    try:
+        control = viewer.locator(click_selector)
+        control.wait_for(state="visible", timeout=25000)
+        if image_selector:
+            viewer.locator(image_selector).wait_for(state="visible", timeout=10000)
+            viewer.wait_for_function("""selector => {
+                const image = document.querySelector(selector);
+                return image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
+            }""", arg=image_selector, timeout=10000)
+        result = viewer.locator(result_selector)
+        assert not result.is_visible(), "Post-click state already visible"
+        print("Initial visible content:", visible_content(), flush=True)
+        control.click(timeout=10000)
+        result.wait_for(state="visible", timeout=10000)
+        print("Post-click visible content:", visible_content(), flush=True)
+        print("PASS  Document rendered its navigation control and responded to a click", flush=True)
+    finally:
+        session.detach()
+        for error in sorted(errors):
+            print("Reader diagnostic: " + error, flush=True)
+
+
+def run(exe, source, htmx, dialogs, expected_version=None, document=None, click_selector=None, result_selector=None,
+        asset_directory=None, image_selector=None):
     with tempfile.TemporaryDirectory(prefix="pdfstudio-desktop-qa-",ignore_cleanup_errors=True) as directory:
         base = Path(directory)
         temp, data = base / "temp", base / "data"
         temp.mkdir()
         entry, pdf = fixture(base, htmx)
+        if document:
+            original_digest = hashlib.sha256(document.read_bytes()).digest()
+            entry = base / "source" / document.name
+            entry.parent.mkdir()
+            shutil.copyfile(document, entry)
+            if asset_directory:
+                assets = document.resolve().parent / asset_directory
+                if assets.resolve().parent != document.resolve().parent or assets.name != asset_directory:
+                    raise ValueError("Expected a sibling asset directory name")
+                shutil.copytree(assets, entry.parent / assets.name)
         originals = {p: hashlib.sha256(p.read_bytes()).digest() for p in base.rglob("*") if p.is_file()}
         env = dict(os.environ, TEMP=str(temp), TMP=str(temp),
                    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-address=127.0.0.1 --remote-debugging-port=0")
@@ -277,6 +378,9 @@ def run(exe, source, htmx, dialogs, expected_version=None):
                 viewer_browser = debugger(temp,"pdfstudio-html-*",child,pw)
                 viewer = find_page(viewer_browser,"Interactive HTML navigation",
                                    lambda host: (host or "").endswith(".invalid"),child)
+                if document:
+                    verify_document(viewer, click_selector, result_selector, image_selector)
+                    return
                 wait("local lesson",lambda: viewer.evaluate("Boolean(document.body.dataset.lesson === 'ready' && window.htmx)"),child)
                 assert viewer.evaluate("getComputedStyle(document.querySelector('h1')).color") == "rgb(12, 34, 56)"
                 assert viewer.locator("#answer").count() == 0
@@ -377,6 +481,9 @@ def run(exe, source, htmx, dialogs, expected_version=None):
                 subprocess.run(["taskkill","/T","/F","/PID",str(child.pid)],stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL,check=False)
                 child.wait(timeout=10)
+            if document:
+                assert all(hashlib.sha256(path.read_bytes()).digest() == original_digest for path in (document, entry))
+                print("PASS  Source document and disposable copy retained their original SHA-256", flush=True)
 
 
 if __name__ == "__main__":
@@ -388,5 +495,13 @@ if __name__ == "__main__":
     parser.add_argument("--htmx",type=Path,default=ROOT / "tests/fixtures/htmx-2.0.11/htmx.min.js")
     parser.add_argument("--dialogs",action="store_true",help="Exercise native permission and copy dialogs through UI Automation")
     parser.add_argument("--expected-version",help="Check the installed backend version displayed in the workspace")
+    parser.add_argument("--document",type=Path,help="Exercise a disposable copy of a self-contained HTML document")
+    parser.add_argument("--click-selector",help="CSS selector for a visible document control")
+    parser.add_argument("--result-selector",help="CSS selector for a state that becomes visible after clicking")
+    parser.add_argument("--asset-directory",help="Copy this sibling directory alongside the disposable document")
+    parser.add_argument("--image-selector",help="Require this initial image to be visible and decoded")
     args = parser.parse_args()
-    run(args.exe.resolve(),args.source,args.htmx,args.dialogs,args.expected_version)
+    if any((args.document,args.click_selector,args.result_selector)) and not all((args.document,args.click_selector,args.result_selector)):
+        parser.error("--document, --click-selector and --result-selector must be supplied together")
+    run(args.exe.resolve(),args.source,args.htmx,args.dialogs,args.expected_version,
+        args.document,args.click_selector,args.result_selector,args.asset_directory,args.image_selector)

@@ -80,6 +80,8 @@ class HtmlEditorAcceptance
           try {
             if(atlas){await Atlas(form,web,dest);result=0;return;}
             await Wait(web,"typeof model!=='undefined' && !!model");
+            if(await web.ExecuteScriptAsync("Boolean(document.querySelector('header #version'))")=="true")
+                throw new Exception("Embedded HTML editor duplicates the workspace version.");
             await web.ExecuteScriptAsync("$('layout').value='static';$('layout').onchange()");
             await Wait(web,"!!activeElement");
             await web.ExecuteScriptAsync("window.qaPointer=[];for(const type of ['pointerdown','pointerup','pointermove'])frame.contentDocument.addEventListener(type,e=>qaPointer.push([type,e.target.tagName,e.pointerType,e.clientX,e.clientY]),true)");

@@ -56,8 +56,6 @@ internal sealed class HtmlViewer : Form
         locate = new ToolStripButton("Locate file", null, (s,e) => Resolve(false));
         grant.Enabled = locate.Enabled = false;
         bar.Items.Add(grant); bar.Items.Add(locate);
-        var version = new ToolStripLabel("v" + Application.ProductVersion) { Alignment = ToolStripItemAlignment.Right };
-        bar.Items.Add(version);
         missing.SelectedIndexChanged += (s,e) => {
             locate.Enabled = missing.SelectedIndex >= 0;
             try { grant.Enabled = locate.Enabled && files.GrantableFolder(Selected()) != null; }
@@ -212,10 +210,24 @@ internal sealed class HtmlViewer : Form
         }
     }
 
-    const string Headers = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" +
-        "Content-Security-Policy: sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' 'unsafe-inline'; " +
+    const string HeaderStart = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n" +
+        "Content-Security-Policy: sandbox allow-scripts allow-same-origin; default-src 'none'; script-src 'self' 'unsafe-inline'";
+    const string HeaderEnd = "; " +
         "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self'; " +
         "form-action 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'self'\r\n";
+    const string Headers = HeaderStart + HeaderEnd;
+    const string BundleHeaders = HeaderStart + " blob: 'unsafe-eval'" + HeaderEnd;
+
+    // Published bundles load embedded scripts via object URLs and compile their
+    // own templates with Function. The marker selects script compatibility only.
+    static bool HasBundleManifest(Stream document)
+    {
+        using (var reader = new BinaryReader(document, System.Text.Encoding.UTF8, true)) {
+            var prefix = System.Text.Encoding.ASCII.GetString(reader.ReadBytes(32768));
+            document.Position = 0;
+            return prefix.IndexOf("<script type=\"__bundler/manifest\">", StringComparison.Ordinal) >= 0;
+        }
+    }
 
     void Respond(object sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
@@ -244,7 +256,10 @@ internal sealed class HtmlViewer : Form
                 case ".svg": mime = "image/svg+xml"; break;
             }
             if (preview) mime = "text/html; charset=utf-8";
-            string headers = Headers + "Content-Type: " + mime + "\r\nAccept-Ranges: bytes\r\nContent-Length: " + count;
+            bool bundle = e.ResourceContext == CoreWebView2WebResourceContext.Document &&
+                uri.AbsolutePath == files.Entry.AbsolutePath && mime.StartsWith("text/html", StringComparison.Ordinal) &&
+                HasBundleManifest(file);
+            string headers = (bundle ? BundleHeaders : Headers) + "Content-Type: " + mime + "\r\nAccept-Ranges: bytes\r\nContent-Length: " + count;
             if (range != null) headers += "\r\nContent-Range: bytes " + start + "-" + (start+count-1) + "/" + length;
             Stream body = e.Request.Method == "HEAD" ? null : new SectionStream(file,start,count);
             e.Response = env.CreateWebResourceResponse(body,range == null ? 200 : 206,range == null ? "OK" : "Partial Content",headers);

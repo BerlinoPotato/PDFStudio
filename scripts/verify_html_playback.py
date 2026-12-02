@@ -30,7 +30,22 @@ def main():
 <button onclick="fetch('assets/later.htm').then(r=>r.text()).then(t=>result.innerHTML=t)">More</button><div id="result"></div>
 <script>fetch('missing.htm').then(r=>window.missingStatus=r.status);
 fetch('assets/clip.wav',{headers:{Range:'bytes=2-4'}}).then(async r=>window.rangeResult=[r.status,(await r.arrayBuffer()).byteLength].join('/'));
-fetch('assets/later.htm',{method:'POST'}).then(r=>window.writeStatus=r.status);</script>""", encoding="utf-8")
+fetch('assets/later.htm',{method:'POST'}).then(r=>window.writeStatus=r.status);
+try { new Function('return 1')(); } catch (error) { window.evalDenied = error.name === 'EvalError'; }
+const blobScript = document.createElement('script');
+blobScript.src = URL.createObjectURL(new Blob(['window.blobLoaded = true'], {type:'text/javascript'}));
+blobScript.onerror = () => { window.blobDenied = true; };
+document.body.append(blobScript);</script>""", encoding="utf-8")
+        (course / "Bundle.htm").write_text("""<!doctype html><meta charset="utf-8"><body><output></output>
+<script type="__bundler/manifest">{}</script>
+<script type="__bundler/template">"return 6 * 7"</script>
+<script>
+const template = JSON.parse(document.querySelector('script[type="__bundler/template"]').textContent);
+const code = "document.querySelector('output').textContent = new Function(" + JSON.stringify(template) + ")()";
+const script = document.createElement('script');
+script.src = URL.createObjectURL(new Blob([code], {type:'text/javascript'}));
+document.body.append(script);
+</script>""", encoding="utf-8")
         source = stage / "Probe.cs"
         source.write_text(r"""
 using System;
@@ -62,9 +77,13 @@ class Probe {
         type.GetMethod("Open",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{args[0],owner,null,null});
         var form = Descendants(owner).OfType<Form>().Single();
         if(form.TopLevel || owner.OwnedForms.Length != 0) throw new Exception("Viewer opened in a separate window.");
+        if(form.Controls.OfType<ToolStrip>().SelectMany(bar=>bar.Items.Cast<ToolStripItem>())
+              .Any(item=>item.Text=="v"+Application.ProductVersion))
+          throw new Exception("Reader duplicates the main workspace version label.");
         var browser = form.Controls.OfType<WebView2>().Single();
         Console.WriteLine("Awaiting document");
         await Wait(browser,"localScript && audio.readyState>=1 && missingStatus===404 && writeStatus===403 && rangeResult==='206/3'");
+        await Wait(browser,"window.evalDenied && window.blobDenied && !window.blobLoaded");
         await browser.ExecuteScriptAsync("document.querySelector('button').click(); audio.currentTime=2;");
         Console.WriteLine("Testing presentation shortcuts");
         browser.Focus();
@@ -82,18 +101,18 @@ class Probe {
         if (browser.CoreWebView2.Settings.IsWebMessageEnabled || browser.CoreWebView2.Settings.AreHostObjectsAllowed)
           throw new Exception("Native bridge is enabled.");
         if (await browser.ExecuteScriptAsync("[window.showOpenFilePicker,window.showSaveFilePicker,window.showDirectoryPicker].every(x=>x===undefined)") != "true") throw new Exception("Untrusted content has access to native file picker APIs.");
-        var secondPath=Path.Combine(Path.GetDirectoryName(args[0]),"Other.htm");
-        File.Copy(args[0],secondPath);
+        var secondPath=Path.Combine(Path.GetDirectoryName(args[0]),"Bundle.htm");
         type.GetMethod("Open",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{secondPath,owner,null,null});
         var second=Descendants(owner).OfType<Form>().Single(f=>f!=form);
         var otherBrowser=second.Controls.OfType<WebView2>().Single();
-        await Wait(otherBrowser,"window.localScript===true");
+        await Wait(otherBrowser,"document.querySelector('output')?.textContent==='42'");
         await Key(otherBrowser,"F11",122);
         await Task.Delay(300);
         if(owner.FormBorderStyle!=FormBorderStyle.None) throw new Exception("Second reader did not present.");
         second.Close();
         if(owner.FormBorderStyle==FormBorderStyle.None || !form.Visible) throw new Exception("Closing the presented reader did not restore the window and remaining file.");
         Console.WriteLine("PASS embedded reader, F11/Escape, retained page state, close while presenting, remaining-file selection, nested script, delayed GET, missing resource, denied POST, byte range, seek and native bridge isolation");
+        Console.WriteLine("PASS bundle blob script and template compilation, ordinary-page script restrictions");
         result=0;
       } catch(Exception error) { Console.Error.WriteLine(error); }
       finally { owner.Close(); }
