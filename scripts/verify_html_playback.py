@@ -43,25 +43,70 @@ using Microsoft.Web.WebView2.WinForms;
 class Probe {
   [STAThread] static int Main(string[] args) {
     Application.EnableVisualStyles();
-    var owner = new Form(); int result = 1;
+    var owner = new Form { Text="PDF Studio playback verification" }; int result = 1;
     owner.Shown += async (s,e) => {
       try {
-        var type = Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PDFStudio.exe")).GetType("HtmlViewer",true);
+        var assembly = Assembly.LoadFrom(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"PDFStudio.exe"));
+        var workspace = assembly.GetType("HtmlWorkspace");
+        if(workspace==null) throw new Exception("Host has no in-window HTML workspace.");
+        var dock=(Control)Activator.CreateInstance(workspace, BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic, null, new object[]{owner,(Action<object>)(m=>{})},null);
+        owner.Controls.Add(dock);
+        var command=workspace.GetMethod("Command",BindingFlags.Instance|BindingFlags.NonPublic);
+        var layout=new System.Collections.Generic.Dictionary<string,object>{
+          {"type","html-workspace-layout"},{"x",10},{"y",20},{"width",240},{"height",180},
+          {"viewportWidth",owner.ClientSize.Width},{"viewportHeight",owner.ClientSize.Height}
+        };
+        await (Task)command.Invoke(dock,new object[]{layout});
+        var type = assembly.GetType("HtmlViewer",true);
+        Console.WriteLine("Opening reader");
         type.GetMethod("Open",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{args[0],owner,null,null});
-        var form = owner.OwnedForms.Single();
+        var form = Descendants(owner).OfType<Form>().Single();
+        if(form.TopLevel || owner.OwnedForms.Length != 0) throw new Exception("Viewer opened in a separate window.");
         var browser = form.Controls.OfType<WebView2>().Single();
+        Console.WriteLine("Awaiting document");
         await Wait(browser,"localScript && audio.readyState>=1 && missingStatus===404 && writeStatus===403 && rangeResult==='206/3'");
         await browser.ExecuteScriptAsync("document.querySelector('button').click(); audio.currentTime=2;");
+        Console.WriteLine("Testing presentation shortcuts");
+        browser.Focus();
+        if(await browser.ExecuteScriptAsync("typeof window.pdfStudioInput") != "\"undefined\"") throw new Exception("Untrusted page can access isolated input binding.");
+        await browser.ExecuteScriptAsync("document.dispatchEvent(new KeyboardEvent('keydown',{key:'F11',bubbles:true}))");
+        await Task.Delay(100);
+        if(owner.FormBorderStyle==FormBorderStyle.None) throw new Exception("Synthetic page event started presentation.");
+        await Key(browser,"F11",122);
+        await Task.Delay(500);
+        if(owner.FormBorderStyle!=FormBorderStyle.None || !form.Visible) throw new Exception("Presentation did not fill the host.");
+        await Key(browser,"Escape",27);
+        await Task.Delay(500);
+        if(owner.FormBorderStyle==FormBorderStyle.None || !Object.ReferenceEquals(browser,form.Controls.OfType<WebView2>().Single())) throw new Exception("Presentation lost the original viewer.");
         await Wait(browser,"result.textContent==='Delayed fragment' && audio.currentTime>=2 && !audio.seeking");
         if (browser.CoreWebView2.Settings.IsWebMessageEnabled || browser.CoreWebView2.Settings.AreHostObjectsAllowed)
           throw new Exception("Native bridge is enabled.");
         if (await browser.ExecuteScriptAsync("[window.showOpenFilePicker,window.showSaveFilePicker,window.showDirectoryPicker].every(x=>x===undefined)") != "true") throw new Exception("Untrusted content has access to native file picker APIs.");
-        Console.WriteLine("PASS nested script, delayed GET, missing resource, denied POST, byte range, seek and native bridge isolation");
+        var secondPath=Path.Combine(Path.GetDirectoryName(args[0]),"Other.htm");
+        File.Copy(args[0],secondPath);
+        type.GetMethod("Open",BindingFlags.Static|BindingFlags.NonPublic).Invoke(null,new object[]{secondPath,owner,null,null});
+        var second=Descendants(owner).OfType<Form>().Single(f=>f!=form);
+        var otherBrowser=second.Controls.OfType<WebView2>().Single();
+        await Wait(otherBrowser,"window.localScript===true");
+        await Key(otherBrowser,"F11",122);
+        await Task.Delay(300);
+        if(owner.FormBorderStyle!=FormBorderStyle.None) throw new Exception("Second reader did not present.");
+        second.Close();
+        if(owner.FormBorderStyle==FormBorderStyle.None || !form.Visible) throw new Exception("Closing the presented reader did not restore the window and remaining file.");
+        Console.WriteLine("PASS embedded reader, F11/Escape, retained page state, close while presenting, remaining-file selection, nested script, delayed GET, missing resource, denied POST, byte range, seek and native bridge isolation");
         result=0;
       } catch(Exception error) { Console.Error.WriteLine(error); }
       finally { owner.Close(); }
     };
     Application.Run(owner); return result;
+  }
+  static async Task Key(WebView2 browser,string key,int vk) {
+    foreach(var kind in new[]{"rawKeyDown","keyUp"})
+      await browser.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchKeyEvent",
+        "{\"type\":\""+kind+"\",\"key\":\""+key+"\",\"code\":\""+key+"\",\"windowsVirtualKeyCode\":"+vk+"}");
+  }
+  static System.Collections.Generic.IEnumerable<Control> Descendants(Control parent) {
+    foreach(Control child in parent.Controls) {yield return child;foreach(var nested in Descendants(child)) yield return nested;}
   }
   static async Task Wait(WebView2 browser,string condition) {
     var end = DateTime.UtcNow.AddSeconds(30);
@@ -75,7 +120,7 @@ class Probe {
 }
 """, encoding="utf-8")
         compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-        subprocess.run([str(compiler), "/nologo", "/platform:x64", "/r:System.Windows.Forms.dll",
+        subprocess.run([str(compiler), "/nologo", "/platform:x64", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
                         "/r:Microsoft.Web.WebView2.Core.dll", "/r:Microsoft.Web.WebView2.WinForms.dll",
                         "/out:Probe.exe", "Probe.cs"], cwd=stage, check=True)
         subprocess.run([str(stage / "Probe.exe"), str(entry)], cwd=stage, check=True, timeout=80)

@@ -2,5 +2,5 @@
 
 interface Window {
   pdfStudioHtmlDrop?: boolean;
-  chrome?: {webview?: {postMessageWithAdditionalObjects:(message:string,files:File[])=>void}};
+  chrome?: {webview?: import('./htmlWorkspace').HtmlBridge & {postMessageWithAdditionalObjects:(message:string,files:File[])=>void}};
 }

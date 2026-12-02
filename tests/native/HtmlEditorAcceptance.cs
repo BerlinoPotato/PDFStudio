@@ -16,7 +16,7 @@ class HtmlEditorAcceptance
             if(web.CoreWebView2!=null && await web.ExecuteScriptAsync(expression)=="true")return;
             await Task.Delay(100);
         }
-        throw new Exception("Timed out waiting for "+expression+"; editor status "+await web.ExecuteScriptAsync("document.body?.innerText"));
+        throw new Exception("Timed out waiting for "+expression);
     }
     static async Task<int[]> Point(WebView2 web,string selector) {
         string value=await web.ExecuteScriptAsync("(()=>{const b=frame.contentDocument.querySelector('"+selector+"').getBoundingClientRect(), f=frame.getBoundingClientRect();return [Math.floor(b.left+f.left+b.width/2),Math.floor(b.top+f.top+b.height/2)]})()");
@@ -30,6 +30,27 @@ class HtmlEditorAcceptance
         await Pointer(web,"mousePressed",start,1);
         await Pointer(web,"mouseMoved",end,1);
         await Pointer(web,"mouseReleased",end,0);
+    }
+    static async Task Atlas(Form editor,WebView2 trusted,string dest){
+        await Wait(trusted,"typeof model!=='undefined' && !!model && live && model.records.length===75");
+        Form viewer=null;
+        for(int i=0;i<200 && viewer==null;i++){
+            viewer=(Form)editor.GetType().GetField("visual",Instance).GetValue(editor);
+            if(viewer==null)await Task.Delay(100);
+        }
+        if(viewer==null)throw new Exception("Interactive preview did not open.");
+        var canvas=(WebView2)viewer.GetType().GetField("browser",Instance).GetValue(viewer);
+        await Wait(canvas,"document.querySelectorAll('button.tile').length===75");
+        string mid=await canvas.ExecuteScriptAsync("(()=>{let card=document.querySelector('button.tile[onclick=\"openDetail(1)\"]');card.scrollIntoView({block:'center'});const b=card.getBoundingClientRect();return [Math.floor(b.x+b.width/2),Math.floor(b.y+b.height/2)]})()");
+        int[] point=mid.Trim('[',']').Split(',').Select(Int32.Parse).ToArray();
+        await Pointer(canvas,"mousePressed",point,1);await Pointer(canvas,"mouseReleased",point,0);
+        await Wait(trusted,"recordIndex===1 && $('recordList').value==='1'");
+        await trusted.ExecuteScriptAsync("(()=>{const box=$('recordFields').querySelector('[data-key=d]');box.value='Disposable Atlas acceptance';box.oninput();$('save').click()})()");
+        await Wait(trusted,"!pending && !dirty() && model.records[1].d.value==='Disposable Atlas acceptance'");
+        await Wait(canvas,"typeof data!=='undefined' && data.length===75 && data[1].d==='Disposable Atlas acceptance' && document.querySelectorAll('button.tile').length===75");
+        if(!File.ReadAllText(Path.Combine(dest,"atlas.html")).Contains("Disposable Atlas acceptance"))
+            throw new Exception("Working copy did not persist the selected edit.");
+        Console.WriteLine("PASS 75 rendered cards, pointer selection, trusted inspector, persisted copy and live reload.");
     }
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
@@ -47,15 +68,20 @@ class HtmlEditorAcceptance
         File.WriteAllText(Path.Combine(root,"content/parts/choice.html"),"Wrong nested fragment");
         File.WriteAllText(Path.Combine(root,"content/theme.css"),".badge { color: rgb(12, 34, 56) }");
         File.WriteAllBytes(Path.Combine(root,"content/picture.png"),Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6r8AAAAAASUVORK5CYII="));
+        bool atlas=args.Length>2 && args[2]=="atlas";
+        if(atlas)entry=Path.Combine(root,"atlas.html");
         var wc=assembly.GetType("HtmlWorkingCopy");
         var plan=wc.GetMethod("Inspect",Static).Invoke(null,new object[]{entry,root});
         var copy=plan.GetType().GetMethod("CopyTo",Instance).Invoke(plan,new object[]{dest,CancellationToken.None});
         var form=(Form)Activator.CreateInstance(assembly.GetType("HtmlProjectEditor"),Instance,null,new[]{copy},null);
-        var web=form.Controls.OfType<WebView2>().Single();
+        var web=(WebView2)form.GetType().GetField("web",Instance).GetValue(form);
         int result=1;
         form.Shown+=async delegate {
           try {
-            await Wait(web,"typeof model!=='undefined' && !!model && !!activeElement");
+            if(atlas){await Atlas(form,web,dest);result=0;return;}
+            await Wait(web,"typeof model!=='undefined' && !!model");
+            await web.ExecuteScriptAsync("$('layout').value='static';$('layout').onchange()");
+            await Wait(web,"!!activeElement");
             await web.ExecuteScriptAsync("window.qaPointer=[];for(const type of ['pointerdown','pointerup','pointermove'])frame.contentDocument.addEventListener(type,e=>qaPointer.push([type,e.target.tagName,e.pointerType,e.clientX,e.clientY]),true)");
             await Wait(web,"frame.contentDocument.querySelector('img').naturalWidth===1 && frame.contentWindow.getComputedStyle(frame.contentDocument.querySelector('.badge')).color==='rgb(12, 34, 56)'");
             await web.ExecuteScriptAsync(@"(()=>{const a=[...model.nodes].find(([,n])=>n.tagName==='p')[0];select(a);

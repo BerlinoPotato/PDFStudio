@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -176,6 +176,12 @@ internal static class WindowHost
         } catch { return false; }
     }
 
+    static bool IsHtml(string path)
+    {
+        var ext=Path.GetExtension(path);
+        return String.Equals(ext,".html",StringComparison.OrdinalIgnoreCase) || String.Equals(ext,".htm",StringComparison.OrdinalIgnoreCase);
+    }
+
     static StudioForm TrayWindow()
     { return Windows.Values.FirstOrDefault(window => window.Parked) ?? Windows.Values.FirstOrDefault(); }
 
@@ -210,7 +216,7 @@ internal static class WindowHost
             } else {
                 StudioForm form;
                 if (!Windows.TryGetValue(id, out form)) throw new InvalidOperationException("Window is closed.");
-                if (action == "destroy") { form.Approved = true; form.Close(); }
+                if (action == "destroy") result = await form.DestroyAfterConfirmation();
                 else if (action == "show") { form.Reveal(); }
                 else if (action == "close") { form.Close(); }
                 else if (action == "request-exit") { form.RequestExit(); }
@@ -227,7 +233,13 @@ internal static class WindowHost
                         dialog.Multiselect = true;
                         dialog.CheckFileExists = true;
                         dialog.Filter = "Supported documents|*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.bmp;*.gif;*.doc;*.docx;*.ppt;*.pptx;*.txt;*.md;*.html;*.htm|All files|*.*";
-                        result = dialog.ShowDialog(form) == DialogResult.OK ? dialog.FileNames : new string[0];
+                        var selected = dialog.ShowDialog(form) == DialogResult.OK ? dialog.FileNames : new string[0];
+                        var other = new List<string>();
+                        foreach (var file in selected) {
+                            if (IsHtml(file)) HtmlViewer.Open(file, form);
+                            else other.Add(file);
+                        }
+                        result = other.ToArray();
                     }
                 } else if (action == "choose-save") {
                     using (var dialog = new SaveFileDialog()) {
@@ -263,6 +275,9 @@ internal static class WindowHost
         public bool Approved;
         public bool Parked;
         bool ExplicitExit;
+        DateTime quitApprovalUntil;
+        readonly System.Windows.Forms.Timer quitApprovalTimer = new System.Windows.Forms.Timer { Interval=8000 };
+        readonly HtmlWorkspace workspace;
         readonly string Id;
         readonly Label Loading;
         string PendingUrl;
@@ -282,7 +297,17 @@ internal static class WindowHost
             Browser = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
             Browser.CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = Cache, IsInPrivateModeEnabled = true, AdditionalBrowserArguments = "--disable-features=ElasticOverscroll" };
             Controls.Add(Browser);
-            Loading = new Label { Text = "Opening PDF Studio…", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(32, 54, 91), Font = new Font("Segoe UI", 12) };
+            workspace = new HtmlWorkspace(this, state => {
+                if (Browser.CoreWebView2 != null && IsStudioPage(Browser.CoreWebView2.Source))
+                    Browser.CoreWebView2.PostWebMessageAsJson(Json.Serialize(state));
+            });
+            Controls.Add(workspace);
+            quitApprovalTimer.Tick += (s,e) => {
+                quitApprovalTimer.Stop();
+                quitApprovalUntil=DateTime.MinValue;
+                workspace.Enabled=true;
+            };
+            Loading = new Label { Text = "Opening PDF Studio�", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, ForeColor = Color.FromArgb(32, 54, 91), Font = new Font("Segoe UI", 12) };
             Controls.Add(Loading);
             Loading.BringToFront();
             Shown += (sender, args) => Event(Id, "shown");
@@ -294,6 +319,7 @@ internal static class WindowHost
                 else Event(Id, "closing");
             };
             FormClosed += (sender, args) => {
+                quitApprovalTimer.Dispose();
                 Browser.Dispose();
                 Windows.Remove(Id);
                 if (Tray != null) Tray.Visible = Windows.Values.Any(window => window.Parked);
@@ -301,8 +327,17 @@ internal static class WindowHost
                 if (Windows.Count == 0) Context.ExitThread();
             };
         }
+        public async Task<bool> DestroyAfterConfirmation()
+        {
+            if (DateTime.UtcNow > quitApprovalUntil && !await workspace.ConfirmHostClose()) return false;
+            Approved=true;
+            Close();
+            return true;
+        }
+
         async void Park()
         {
+            workspace.Park();
             Parked = true;
             Browser.Visible = false;
             Hide();
@@ -359,15 +394,31 @@ internal static class WindowHost
             try {
                 await Browser.EnsureCoreWebView2Async(null);
                 await Browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.addEventListener('pdfstudio:first-page',()=>window.chrome.webview.postMessage('pdfstudio:first-page')); ");
-                Browser.WebMessageReceived += (sender, args) => {
+                Browser.WebMessageReceived += async (sender, args) => {
                     try {
                         if (!IsStudioPage(args.Source) || !IsStudioPage(Browser.CoreWebView2.Source)) return;
                         string message = args.TryGetWebMessageAsString();
-                        if (message == "pdfstudio:html-drop") {
+                        if (message.StartsWith("{", StringComparison.Ordinal)) {
+                            var data=Json.Deserialize<Dictionary<string,object>>(message);
+                            if (WindowHost.Text(data,"type")=="html-workspace-confirm-quit") {
+                                bool confirmed=false;
+                                try { confirmed=await workspace.ConfirmHostClose(); }
+                                finally {
+                                    if (confirmed) {
+                                        // Freeze the approved copy until the backend destroy arrives.
+                                        workspace.Enabled=false;
+                                        quitApprovalUntil=DateTime.UtcNow.AddSeconds(8);
+                                        quitApprovalTimer.Start();
+                                    }
+                                    if(!Browser.IsDisposed && IsStudioPage(Browser.CoreWebView2.Source))
+                                        Browser.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
+                                            type="html-workspace-quit-result",requestId=WindowHost.Text(data,"requestId"),approved=confirmed
+                                        }));
+                                }
+                            } else await workspace.Command(data);
+                        } else if (message == "pdfstudio:html-drop") {
                             foreach (CoreWebView2File dropped in args.AdditionalObjects.OfType<CoreWebView2File>()) {
-                                string ext = Path.GetExtension(dropped.Path);
-                                if (String.Equals(ext, ".html", StringComparison.OrdinalIgnoreCase) ||
-                                    String.Equals(ext, ".htm", StringComparison.OrdinalIgnoreCase))
+                                if (IsHtml(dropped.Path))
                                     HtmlViewer.Open(dropped.Path, this);
                             }
                         } else if (message == "pdfstudio:first-page") Event(Id, "first-page");

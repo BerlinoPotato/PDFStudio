@@ -84,7 +84,7 @@ class NativeWindow:
         return self.runtime.call(self.id, 'choose-save', name=name, folder=folder, timeout=None)
 
     def destroy(self):
-        return self.runtime.call(self.id, 'destroy')
+        return self.runtime.call(self.id, 'destroy', timeout=None)
 
     def show(self):
         return self.runtime.call(self.id, 'show')

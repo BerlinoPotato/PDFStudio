@@ -19,6 +19,8 @@ internal sealed class HtmlProjectEditor : Form
     readonly HtmlWorkingCopy copy;
     readonly HtmlResources project;
     readonly WebView2 web = new WebView2 {Dock=DockStyle.Fill,AllowExternalDrop=false};
+    readonly SplitContainer split = new SplitContainer {Dock=DockStyle.Fill, FixedPanel=FixedPanel.Panel2};
+    HtmlViewer visual;
     readonly JavaScriptSerializer json = new JavaScriptSerializer {MaxJsonLength=Int32.MaxValue};
     readonly string profile = Path.Combine(Path.GetTempPath(),"pdfstudio-edit-"+Guid.NewGuid().ToString("N"));
     string activePath;
@@ -29,7 +31,7 @@ internal sealed class HtmlProjectEditor : Form
     {
         try {
             var working = HtmlWorkingCopy.Prompt(owner,entryPath,approvedRoots);
-            if (working != null) new HtmlProjectEditor(working).Show(owner);
+            if (working != null) HtmlWorkspace.DockChild(owner,new HtmlProjectEditor(working));
         } catch (Exception ex) { MessageBox.Show(owner,ex.Message,"Edit HTML",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
     }
 
@@ -38,7 +40,9 @@ internal sealed class HtmlProjectEditor : Form
         copy=working; activePath=working.EntryPath;project=new HtmlResources(working.EntryPath);
         Text=Path.GetFileName(activePath)+" — PDF Studio HTML editor";
         Size=new Size(1120,780); MinimumSize=new Size(700,460); StartPosition=FormStartPosition.CenterParent;
-        Controls.Add(web);
+        Controls.Add(split);
+        split.Panel2.Controls.Add(web);
+        split.Panel1Collapsed=true;
         web.CreationProperties=new CoreWebView2CreationProperties {UserDataFolder=profile,IsInPrivateModeEnabled=true};
         Shown+=async delegate {
             try { await Start(); }
@@ -142,10 +146,26 @@ internal sealed class HtmlProjectEditor : Form
             string type=(string)m["type"];
             switch(type){
                 case "ready": ready=true; LoadSource(activePath,project.Entry);break;
+                case "back":Close();break;
                 case "dirty":Text=Path.GetFileName(activePath)+((bool)m["value"]?" *":"")+" — PDF Studio HTML editor";break;
                 case "save":
                     copy.SaveText(activePath,(string)m["source"]);
                     Post(new{type="saved",source=m["source"]});break;
+                case "layout":{
+                    bool live=(bool)m["live"];
+                    if(live){
+                        byte[] bytes=Encoding.UTF8.GetBytes((string)m["source"]);
+                        split.Panel1Collapsed=false;
+                        split.SplitterDistance=Math.Max(50,split.ClientSize.Width-310);
+                        if(visual==null){
+                            visual=HtmlViewer.CreateEditingPreview(copy.EntryPath,activePath,bytes,
+                                index=>{if(!IsDisposed && ready)Post(new{type="record",index=index});});
+                            visual.TopLevel=false;visual.FormBorderStyle=FormBorderStyle.None;visual.Dock=DockStyle.Fill;
+                            split.Panel1.Controls.Add(visual);visual.Show();
+                        }else visual.UpdateEditingPreview(activePath,bytes);
+                    }else split.Panel1Collapsed=true;
+                    break;
+                }
                 case "preview":
                     HtmlViewer.Open(copy.EntryPath,this,activePath,Encoding.UTF8.GetBytes((string)m["source"]));
                     Post(new{type="done"});break;
@@ -177,6 +197,18 @@ internal sealed class HtmlProjectEditor : Form
         } catch(Exception ex) { Post(new{type="error",message=ex.Message}); }
     }
 
+    internal async Task<bool> ConfirmWorkspaceCloseAsync()
+    {
+        if(allowClose || !ready)return true;
+        string state=await web.ExecuteScriptAsync("(()=>{try{applyDraft();return {dirty:Boolean(dirty()),source:model?.source||''}}catch(e){return {error:String(e.message)}}})()");
+        var data=json.Deserialize<Dictionary<string,object>>(state);
+        if(data!=null && data.ContainsKey("error"))
+            return MessageBox.Show(this,(string)data["error"]+"\n\nDiscard unsaved edits and close?",
+                "Unapplied edit",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes;
+        if(data==null || !ConfirmLeave((bool)data["dirty"],(string)data["source"]))return false;
+        return true;
+    }
+    internal void CloseAfterConfirmation(){allowClose=true;Close();}
     async void BeforeClose(object sender,FormClosingEventArgs e)
     {
         if(allowClose || !ready)return;
@@ -184,10 +216,7 @@ internal sealed class HtmlProjectEditor : Form
         if(closing)return;
         closing=true;
         try {
-            string state=await web.ExecuteScriptAsync("(()=>{applyDraft();return {dirty:Boolean(dirty()),source:model?.source||''}})()");
-            var data=json.Deserialize<Dictionary<string,object>>(state);
-            if(data==null || !ConfirmLeave((bool)data["dirty"],(string)data["source"]))return;
-            allowClose=true;BeginInvoke(new Action(Close));
+            if(await ConfirmWorkspaceCloseAsync())BeginInvoke(new Action(CloseAfterConfirmation));
         } catch(Exception ex){MessageBox.Show(this,ex.Message,"Close HTML editor");}
         finally {closing=false;}
     }

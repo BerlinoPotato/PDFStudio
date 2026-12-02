@@ -88,7 +88,12 @@ class DesktopHost:
 
     def quit(self):
         self.approved.set()
-        self.window.destroy()
+        try:
+            if self.window.destroy() is False:
+                self.approved.clear()
+        except Exception:
+            self.approved.clear()
+            raise
 
     def start(self):
         self.webview.start(

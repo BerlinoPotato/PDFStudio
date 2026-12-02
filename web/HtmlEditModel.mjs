@@ -1,4 +1,5 @@
 import {parse} from 'parse5';
+import {atlasRecords} from './HtmlRecordLiteral.mjs';
 import {EntityDecoder, DecodingMode, htmlDecodeTree} from 'entities/decode';
 
 const tags = new Set(('address article aside blockquote br button caption code dd details div dl dt em figcaption figure footer h1 h2 h3 h4 h5 h6 header hr i b a u s strong label span main nav ol ul li p pre section small sub sup summary table tbody td th thead tr img mark time').split(' '));
@@ -25,8 +26,19 @@ export class EditSource {
     this.source = source;
     this.tree = parse(source, {sourceCodeLocationInfo:true});
     this.nodes = new Map(); this.fragments = new Set(); this.css = []; this.stylesheets = [];
-    const duplicates = new Set(), bases=[], fragments=[], sheets=[];
+    const duplicates = new Set(), bases=[], fragments=[], sheets=[], recordSets=[];
+    this.scripted=false;
     const visit = n => {
+      if(n.tagName==='script' && n.namespaceURI.endsWith('xhtml') &&
+        ['','text/javascript','application/javascript','module'].includes((attr(n,'type')||'').trim().toLowerCase())){
+        this.scripted=true;
+        const l=loc(n);
+        if(l?.endTag && attr(n,'src')===undefined){
+          const start=l.startTag.endOffset;
+          const records=atlasRecords(source.slice(start,l.endTag.startOffset),start);
+          if(records.length)recordSets.push(records);
+        }
+      }
       if (n.tagName === 'style' && n.namespaceURI.endsWith('xhtml')) this.css.push(n.childNodes.map(v=>v.value).join(''));
       if (n.tagName === 'link' && (attr(n,'rel') || '').toLowerCase().split(/\s+/).includes('stylesheet')) sheets.push(attr(n,'href'));
       if (['script','noscript','template','svg','math','iframe','object'].includes(n.tagName)) return;
@@ -40,6 +52,7 @@ export class EditSource {
       n.childNodes?.forEach(visit);
     };
     visit(this.tree);
+    this.records=recordSets.length===1?recordSets[0]:[];
     this.baseUrl=null;
     try {
       // A swapped fragment inherits its host document base. Its own base could
@@ -77,6 +90,23 @@ export class EditSource {
     this.set(next);
   }
   replace(start,end,value) { this.update(this.source.slice(0,start)+value+this.source.slice(end)); }
+  editRecord(index, changes) {
+    const record=this.records[index];
+    if(!Number.isInteger(index)||!record)throw Error('Select a mapped record.');
+    const edits=[];
+    for(const [key,value] of Object.entries(changes)){
+      if(!['c','d','s','u','q'].includes(key)||typeof value!=='string')throw Error('Choose a record text field.');
+      if(record[key].value===value)continue;
+      // This document interpolates fields directly into markup, including
+      // attributes. Keep new values plain text across its rendering contexts.
+      if(!value.trim()||/[<>"'&\x00-\x1f\x7f\\\x60]/.test(value))
+        throw Error('Use plain text without markup, straight quotes, ampersands, backslashes or line breaks.');
+      edits.push({...record[key],text:JSON.stringify(value)});
+    }
+    let next=this.source;
+    for(const {start,end,text} of edits.sort((a,b)=>b.start-a.start))next=next.slice(0,start)+text+next.slice(end);
+    this.update(next);
+  }
   undo() { if(this.past.length) { this.future.push(this.source); this.set(this.past.pop()); } }
   redo() { if(this.future.length) { this.past.push(this.source); this.set(this.future.pop()); } }
   runs(n) { return n.childNodes.filter(v => v.nodeName === '#text' && loc(v) && v.value.trim()); }

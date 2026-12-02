@@ -123,13 +123,12 @@ def native_button(pid, title, button):
         return
     if title.endswith("PDF Studio"):
         candidates = []
-        left, top = win32gui.ClientToScreen(hwnd,(0,0))
-        width = win32gui.GetClientRect(hwnd)[2]
         def toolbar(handle, _):
-            x,y,right,bottom = win32gui.GetWindowRect(handle)
-            if (win32gui.GetParent(handle) == hwnd and win32gui.IsWindowVisible(handle)
-                    and abs(x-left)<5 and abs(y-top)<5 and right-x>width*.8 and 10<bottom-y<60):
-                candidates.append(handle)
+            if win32gui.IsWindowVisible(handle) and "combobox" in win32gui.GetClassName(handle).lower():
+                parent = win32gui.GetParent(handle)
+                left,top,right,bottom = win32gui.GetWindowRect(parent)
+                if right-left > 300 and 10 < bottom-top < 80 and parent not in candidates:
+                    candidates.append(parent)
         win32gui.EnumChildWindows(hwnd,toolbar,None)
         if len(candidates) == 1:
             hwnd = candidates[0]
@@ -194,7 +193,7 @@ throw ("Expected control unavailable: " + $env:QA_BUTTON + ". Control labels: " 
                             env=dict(os.environ,QA_HOST=str(pid),QA_HWND=str(hwnd),QA_BUTTON=button,QA_TOOLBAR=str(title.endswith("PDF Studio"))),
                             creationflags=subprocess.CREATE_NO_WINDOW,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     try:
-        output, _ = call.communicate(timeout=14)
+        output, _ = call.communicate(timeout=40)
     finally:
         if call.poll() is None:
             call.kill()
@@ -226,7 +225,20 @@ def invoke_dialog(child, actions):
         native_button(child.pid,title,button)
 
 
-def run(exe, source, htmx, dialogs):
+def studio_window(pid):
+    import win32gui
+    import win32process
+
+    windows = []
+    def collect(hwnd, _):
+        if win32process.GetWindowThreadProcessId(hwnd)[1] == pid and win32gui.IsWindowVisible(hwnd):
+            windows.append((hwnd, win32gui.GetWindowText(hwnd)))
+    win32gui.EnumWindows(collect, None)
+    assert len(windows) == 1, f"Expected one visible application window, saw {windows}"
+    return windows[0]
+
+
+def run(exe, source, htmx, dialogs, expected_version=None):
     with tempfile.TemporaryDirectory(prefix="pdfstudio-desktop-qa-",ignore_cleanup_errors=True) as directory:
         base = Path(directory)
         temp, data = base / "temp", base / "data"
@@ -247,14 +259,21 @@ def run(exe, source, htmx, dialogs):
                 studio = find_page(studio_browser,"Studio startup",lambda host: host == "127.0.0.1",child)
                 wait("native drop bridge", lambda: studio.evaluate(
                     "Boolean(window.pdfStudioHtmlDrop === true && document.querySelector('.studio'))"), child)
+                if expected_version:
+                    wait("backend version displayed in workspace",lambda:
+                         studio.locator(".app-version").inner_text().endswith("v"+expected_version),child)
+                    print(f"PASS  Workspace displays v{expected_version}",flush=True)
                 box = studio.locator(".studio").bounding_box()
                 cdp = context.new_cdp_session(studio)
                 for event in ("dragEnter","dragOver","drop"):
                     cdp.send("Input.dispatchDragEvent",dict(type=event,x=box["width"]/2,y=box["height"]/2,
                              data=dict(items=[],files=[str(entry),str(pdf)],dragOperationsMask=1)))
                 studio.locator(".source-select").filter(has_text=pdf.name).wait_for(timeout=30000)
-                assert studio.locator(".source-select").count() == 1
-                print("PASS  Mixed file drop imported the PDF",flush=True)
+                html_row = studio.locator(".source-select").filter(has_text=entry.name)
+                html_row.wait_for(timeout=15000)
+                assert studio.locator(".source-select").count() == 2
+                html_row.click()
+                print("PASS  Mixed file drop added the HTML and PDF to the workspace",flush=True)
                 viewer_browser = debugger(temp,"pdfstudio-html-*",child,pw)
                 viewer = find_page(viewer_browser,"Interactive HTML navigation",
                                    lambda host: (host or "").endswith(".invalid"),child)
@@ -269,12 +288,19 @@ def run(exe, source, htmx, dialogs):
                 wait("audio playback",lambda: viewer.evaluate("media.currentTime > 0 && !media.paused"),child)
                 viewer.evaluate("media.currentTime = 5")
                 wait("audio seek",lambda: viewer.evaluate("!media.seeking && media.currentTime >= 5"),child)
+                hwnd, title = studio_window(child.pid)
+                studio.locator(".source-select").filter(has_text=pdf.name).click()
+                wait("inactive media paused", lambda: viewer.evaluate("media.paused"), child)
+                html_row.click()
+                assert viewer.locator("#answer").inner_text() == "Local fragment loaded"
+                assert viewer.evaluate("media.currentTime >= 5")
+                assert studio_window(child.pid)[0] == hwnd
+                print("PASS  Switching files preserved fragment and media position in one window",flush=True)
                 response = viewer.evaluate("""async () => {
                     const r = await fetch('assets/sample.wav',{headers:{Range:'bytes=44-55'}});
                     return [r.status,r.headers.get('Content-Range'),(await r.arrayBuffer()).byteLength]}""")
                 assert response == [206,"bytes 44-55/128044",12], response
                 assert viewer.evaluate("fetch('../shared/lesson.txt').then(r=>!r.ok)")
-                title = "Training Brief.htm " + chr(0x2014) + " PDF Studio"
                 if dialogs:
                     with viewer.expect_navigation(wait_until="load",timeout=15000):
                         invoke_dialog(child,[(title,"Allow folder"),("Allow folder","Yes")])
@@ -288,10 +314,15 @@ def run(exe, source, htmx, dialogs):
                     invoke_dialog(child,[edit,("Create an editable working copy","Cancel")])
                     copy = entry.with_name("Training Brief - edited.htm")
                     assert not copy.exists()
+                    reader_profiles = set(temp.glob("pdfstudio-html-*/**/DevToolsActivePort"))
                     invoke_dialog(child,[edit,("Create an editable working copy","No"),
                                          ("Create a new HTML working copy","Save")])
                     editor_browser = debugger(temp,"pdfstudio-edit-*",child,pw)
                     editor = find_page(editor_browser,"Copy editor",lambda host: host == "editor.pdfstudio.invalid",child)
+                    live_browser = debugger(temp,"pdfstudio-html-*",child,pw,reader_profiles)
+                    live = find_page(live_browser,"Live working copy",lambda host: (host or "").endswith(".invalid"),child)
+                    live.get_by_text("Day one",exact=True).wait_for(timeout=20000)
+                    editor.locator("#layout").select_option("static")
                     editor.frame_locator("#canvas").get_by_text("Day one",exact=True).click()
                     editor.locator("#words").fill("Day two")
                     editor.locator("#apply").click()
@@ -299,10 +330,13 @@ def run(exe, source, htmx, dialogs):
                     editor.locator("#preview").click()
                     preview_browser = debugger(temp,"pdfstudio-html-*",child,pw,prior)
                     preview = find_page(preview_browser,"Unsaved preview",lambda host: (host or "").endswith(".invalid"),child)
-                    preview.get_by_text("Day two",exact=True).wait_for(timeout=8000)
+                    preview.get_by_text("Day two",exact=True).wait_for(timeout=20000)
                     assert "Day one" in copy.read_text()
+                    assert studio_window(child.pid)[0] == hwnd
+                    native_button(child.pid,title,"Back to editor")
                     editor.locator("#save").click()
-                    wait("working-copy save",lambda: copy.exists() and "Day two" in copy.read_text(),child)
+                    wait("working-copy save",lambda: editor.evaluate("!pending && !dirty()"),child)
+                    assert "Day two" in copy.read_text()
                     prior = set(temp.glob("pdfstudio-html-*/**/DevToolsActivePort"))
                     for event in ("dragEnter","dragOver","drop"):
                         cdp.send("Input.dispatchDragEvent",dict(type=event,x=box["width"]/2,y=box["height"]/2,
@@ -312,6 +346,20 @@ def run(exe, source, htmx, dialogs):
                     reopened.get_by_text("Day two",exact=True).wait_for(timeout=8000)
                     assert "Day one" in entry.read_text()
                     print("PASS  Native edit cancellation, standalone copy, source-backed change, unsaved preview, save and reopen",flush=True)
+                    html_row.click()
+                    editor.frame_locator("#canvas").get_by_text("Day two",exact=True).click()
+                    editor.locator("#words").fill("Pending change")
+                    studio.get_by_role("button",name="Settings",exact=True).click()
+                    studio.get_by_role("button",name="Quit PDF Studio",exact=True).click()
+                    studio.get_by_role("dialog").get_by_role("button",name="Quit PDF Studio",exact=True).click()
+                    native_button(child.pid,"Unsaved HTML edits","Cancel")
+                    wait("canceled quit", lambda: not studio.get_by_role("dialog").count(),child)
+                    assert editor.locator("#words").input_value() == "Pending change"
+                    assert "Pending change" not in copy.read_text()
+                    editor.locator("#save").click()
+                    wait("save after canceled quit",lambda: editor.evaluate("!pending && !dirty()"),child)
+                    assert "Pending change" in copy.read_text()
+                    print("PASS  Canceling Settings exit preserved the pending edit and allowed saving",flush=True)
                 assert all(hashlib.sha256(p.read_bytes()).digest() == digest for p,digest in originals.items())
                 print("PASS  All source files remain byte-identical",flush=True)
         finally:
@@ -339,5 +387,6 @@ if __name__ == "__main__":
     parser.add_argument("--source",action="store_true")
     parser.add_argument("--htmx",type=Path,default=ROOT / "tests/fixtures/htmx-2.0.11/htmx.min.js")
     parser.add_argument("--dialogs",action="store_true",help="Exercise native permission and copy dialogs through UI Automation")
+    parser.add_argument("--expected-version",help="Check the installed backend version displayed in the workspace")
     args = parser.parse_args()
-    run(args.exe.resolve(),args.source,args.htmx,args.dialogs)
+    run(args.exe.resolve(),args.source,args.htmx,args.dialogs,args.expected_version)

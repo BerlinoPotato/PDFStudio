@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -10,8 +11,8 @@ using Microsoft.Web.WebView2.WinForms;
 internal sealed class HtmlViewer : Form
 {
     readonly string entry;
-    readonly string overridePath;
-    readonly byte[] overrideHtml;
+    string overridePath;
+    byte[] overrideHtml;
     readonly HtmlResources files;
     readonly WebView2 browser = new WebView2 { Dock = DockStyle.Fill, AllowExternalDrop = false };
     readonly ToolStripComboBox missing = new ToolStripComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 270 };
@@ -19,9 +20,17 @@ internal sealed class HtmlViewer : Form
     readonly HashSet<string> errors = new HashSet<string>();
     readonly string profile = Path.Combine(Path.GetTempPath(), "pdfstudio-html-" + Guid.NewGuid().ToString("N"));
 
+    readonly ToolStrip bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
+    Action<int> selectRecord;
+    readonly JavaScriptSerializer json = new JavaScriptSerializer();
+
     internal static void Open(string entryPath, IWin32Window owner, string overridePath = null, byte[] utf8Html = null)
     {
-        try { new HtmlViewer(entryPath, overridePath, utf8Html).Show(owner); }
+        try {
+            var workspace = HtmlWorkspace.Find(owner);
+            if (overridePath == null) workspace.Open(Path.GetFullPath(entryPath), () => new HtmlViewer(entryPath,null,null));
+            else HtmlWorkspace.DockChild(owner,new HtmlViewer(entryPath,overridePath,utf8Html));
+        }
         catch (Exception error) { MessageBox.Show(owner,error.Message,"Open interactive HTML"); }
     }
 
@@ -34,9 +43,11 @@ internal sealed class HtmlViewer : Form
         Text = Path.GetFileName(entry) + " — PDF Studio";
         Width = 1050; Height = 760;
         StartPosition = FormStartPosition.CenterParent;
-        var bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden };
+        if (previewPath != null)
+            bar.Items.Add("Back to editor", null, (s,e) => Close());
         bar.Items.Add(new ToolStripLabel("Read-only"));
-        bar.Items.Add("Edit a copy", null, (s,e) => HtmlProjectEditor.Open(entry,this,files.Grants));
+        if (previewPath == null) bar.Items.Add("Edit a copy", null, (s,e) => HtmlProjectEditor.Open(entry,this,files.Grants));
+        bar.Items.Add("Present", null, (s,e) => HtmlWorkspace.Find(this).TogglePresentation());
         bar.Items.Add("Reload", null, (s,e) => { if (browser.CoreWebView2 != null) browser.Reload(); });
         bar.Items.Add(new ToolStripSeparator());
         bar.Items.Add(new ToolStripLabel("Unavailable resources"));
@@ -54,6 +65,86 @@ internal sealed class HtmlViewer : Form
         };
         Controls.Add(browser); Controls.Add(bar);
         Shown += (s,e) => StartViewer();
+    }
+
+    internal void SetPresentation(bool value)
+    {
+        bar.Visible = !value;
+        browser.Focus();
+    }
+
+    internal void PauseMedia()
+    {
+        if (browser.CoreWebView2 != null)
+            browser.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(el=>el.pause())");
+    }
+
+    internal static HtmlViewer CreateEditingPreview(string entryPath,string activePath,byte[] html,Action<int> select)
+    {
+        var reader = new HtmlViewer(entryPath,activePath,html);
+        reader.selectRecord = select;
+        reader.bar.Hide();
+        return reader;
+    }
+
+    internal void UpdateEditingPreview(string activePath,byte[] html)
+    {
+        overridePath = HtmlResources.SelectedFile(activePath);
+        overrideHtml = html;
+        if (browser.CoreWebView2 != null) browser.Reload();
+    }
+
+    async Task InstallInputControls(CoreWebView2 core)
+    {
+        // CDP runs this listener in its own JavaScript world. The page cannot
+        // call its binding, alter its event handlers, or synthesize trusted input.
+        var world="pdfstudio-input-"+Guid.NewGuid().ToString("N");
+        var contexts=new HashSet<int>();
+        core.GetDevToolsProtocolEventReceiver("Runtime.executionContextCreated").DevToolsProtocolEventReceived += (s,e) => {
+            var m=json.Deserialize<Dictionary<string,object>>(e.ParameterObjectAsJson);
+            var context=(Dictionary<string,object>)m["context"];
+            int id=Convert.ToInt32(context["id"]);
+            contexts.Remove(id);
+            if (Convert.ToString(context["name"])==world) contexts.Add(id);
+        };
+        core.GetDevToolsProtocolEventReceiver("Runtime.executionContextsCleared").DevToolsProtocolEventReceived += (s,e) => contexts.Clear();
+        core.GetDevToolsProtocolEventReceiver("Runtime.executionContextDestroyed").DevToolsProtocolEventReceived += (s,e) => {
+            var m=json.Deserialize<Dictionary<string,object>>(e.ParameterObjectAsJson);
+            contexts.Remove(Convert.ToInt32(m["executionContextId"]));
+        };
+        core.GetDevToolsProtocolEventReceiver("Runtime.bindingCalled").DevToolsProtocolEventReceived += (s,e) => {
+            if (IsDisposed || !Visible) return;
+            var m=json.Deserialize<Dictionary<string,object>>(e.ParameterObjectAsJson);
+            if (!contexts.Contains(Convert.ToInt32(m["executionContextId"])) ||
+                Convert.ToString(m["name"])!="pdfStudioInput") return;
+            var value=Convert.ToString(m["payload"]);
+            if (selectRecord!=null) {
+                int index;
+                if(Int32.TryParse(value,out index) && index>=0) selectRecord(index);
+            } else {
+                var workspace=HtmlWorkspace.Find(this);
+                if(value=="F11") workspace.TogglePresentation();
+                else if(value=="Escape") workspace.EndPresentation();
+            }
+        };
+        await core.CallDevToolsProtocolMethodAsync("Runtime.enable","{}");
+        await core.CallDevToolsProtocolMethodAsync("Runtime.addBinding",json.Serialize(new {
+            name="pdfStudioInput",executionContextName=world
+        }));
+        var script=selectRecord==null ?
+            @"addEventListener('keydown',e=>{
+                if(!e.isTrusted || e.repeat || !['F11','Escape'].includes(e.key))return;
+                if(e.key==='F11'){e.preventDefault();e.stopImmediatePropagation();}
+                pdfStudioInput(e.key);
+            },true);" :
+            @"addEventListener('click',e=>{
+                if(!e.isTrusted)return;
+                const el=e.target.closest && e.target.closest('[onclick]');
+                const match=el && /^\s*openDetail\(\s*(\d{1,9})\s*\)\s*;?\s*$/.exec(el.getAttribute('onclick'));
+                if(match)pdfStudioInput(match[1]);
+            },true);";
+        await core.CallDevToolsProtocolMethodAsync("Page.addScriptToEvaluateOnNewDocument",
+            json.Serialize(new {source=script,worldName=world}));
     }
 
     Uri Selected() { return new Uri(files.Entry, (string)missing.SelectedItem); }
@@ -114,6 +205,7 @@ internal sealed class HtmlViewer : Form
             core.WebResourceRequested += Respond;
             await core.CallDevToolsProtocolMethodAsync("Page.enable","{}");
             await core.CallDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog","{\"enabled\":true}");
+            await InstallInputControls(core);
             if (!IsDisposed) core.Navigate(files.Entry.AbsoluteUri);
         } catch (Exception error) {
             if (!IsDisposed) { MessageBox.Show(this,error.Message,"Interactive HTML could not start"); Close(); }

@@ -8,11 +8,16 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 255px;min-height:0;flex:1}
 fieldset{border:0;border-top:1px solid #c4d2da;margin:14px 0;padding:10px 0 0}legend{padding:0 6px 0 0;font-weight:650}label{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:5px 0}
 textarea{width:100%;resize:vertical}input[type=text]{width:90px}input[type=number]{width:65px}input[type=color]{padding:2px;width:40px;height:30px}.row{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 footer{border-top:1px solid #c2ced5;padding-block:5px}#selection{font-weight:600}#status{margin-right:auto}#src{max-width:320px}#element{max-width:210px}
+.live main{display:block;overflow:auto}.live #canvas,.live #staticTools,body:not(.live) #recordTools{display:none}
+.live aside{border:0}.live header,.live nav{padding:8px}.live header strong{overflow-wrap:anywhere}
+#recordFields label{display:block;font-weight:600;margin:10px 0}#recordFields textarea{display:block;margin-top:3px;font-weight:400}
+#recordList,#layout{max-width:100%}.muted{color:#4d626d}
 </style></head>
-<body><header><strong id="name">Working copy</strong><small id="version"></small><button id="preview">Preview</button><button id="save">Save</button></header>
-<nav aria-label="Source and history"><label>Source <select id="src"></select></label><button id="open">Open source</button><button id="undo">Undo</button><button id="redo">Redo</button></nav>
+<body><header><strong id="name">Working copy</strong><small id="version"></small><button id="back">Back to reader</button><button id="preview">Preview</button><button id="save">Save</button></header>
+<nav aria-label="Source and history"><label>Layout <select id="layout"><option value="live">Full page</option><option value="static">Source elements</option></select></label><label>Source <select id="src"></select></label><button id="open">Open source</button><button id="undo">Undo</button><button id="redo">Redo</button></nav>
 <main><iframe title="Script-disabled page layout" id="canvas" sandbox="allow-same-origin" srcdoc="<!doctype html><meta charset=utf-8><body></body>"></iframe>
-<aside><h2>Selected element</h2><select id="element" aria-label="Select source element"></select>
+<aside><section id="recordTools"><h2>Record inspector</h2><p id="recordHelp"></p><select aria-label="Choose a record" id="recordList"></select><div id="recordFields"></div><button id="applyRecord">Apply changes</button><p class="muted">Record edits apply to one item. Source elements edits the page’s static markup. Generated templates and shared script styles require a source-code change.</p></section>
+<section id="staticTools"><h2>Selected element</h2><select id="element" aria-label="Select source element"></select>
 <fieldset id="options"><legend>Text</legend><select id="runs" aria-label="Text segment"></select><textarea id="words" rows="3" aria-label="Edit selected text"></textarea>
 <small>Select words in the text box to format them.</small><div class="row"><button id="apply">Apply text</button><button id="bold" aria-label="Bold"><b>B</b></button><button id="italic" aria-label="Italic"><i>I</i></button></div>
 <label>Size (px) <input id="size" type="number" min="1" max="999" value="16"></label>
@@ -22,17 +27,49 @@ footer{border-top:1px solid #c2ced5;padding-block:5px}#selection{font-weight:600
 <label>Apply to <select id="property"><option value="color">Text</option><option value="background-color">Background</option></select></label>
 <label>Preset <select id="preset"><option value="">Custom</option></select></label><label>Color map <input id="map" type="color"></label><label>Hex <input id="hex" type="text" maxlength="7" spellcheck="false"></label></fieldset>
 <fieldset id="position"><legend>Move</legend><div class="row"><button id="left" aria-label="Move left">←</button><button id="up" aria-label="Move up">↑</button><button id="down" aria-label="Move down">↓</button><button id="right" aria-label="Move right">→</button></div><small>Drag in the page or use Alt + arrow keys.</small></fieldset>
-</aside></main><footer><span id="status" role="status">Opening working copy…</span><small id="selection"></small></footer>
+</section></aside></main><footer><span id="status" role="status">Opening working copy…</span><small id="selection"></small></footer>
 <script src="/model.js"></script><script>
 'use strict';
 const $ = id=>document.getElementById(id);
 const frame=$('canvas'), post = m=>chrome.webview.postMessage(m);
 let model, baseline='', file='', entry=false, selected=null, activeElement, mapped, sheetText=[], draft=false, lastDirty=false, pending=false;
 let revision=0;
+let live=false, recordIndex=0, recordDraft=false, renderedSource=null;
+const recordFields={c:'Category',d:'Definition',s:'Construction',u:'Typical uses',q:'Quality watchpoints'};
+function recordInspector(){
+  const row=model.records[recordIndex], list=$('recordList');
+  $('recordHelp').textContent=row?'Select a card or choose a record. Its name links photos and related material, so it stays fixed.':'This page is interactive. Its generated content has no recognized editable record source.';
+  list.hidden=$('applyRecord').hidden=!row;
+  list.replaceChildren(...model.records.map((r,i)=>new Option((i+1)+'. '+r.n.value,i)));
+  list.value=String(recordIndex);
+  $('recordFields').replaceChildren();
+  if(row)for(const [key,name] of Object.entries(recordFields)){
+    const label=document.createElement('label'),box=document.createElement('textarea');
+    label.textContent=name;box.rows=key==='n'||key==='c'?1:3;box.value=row[key].value;box.dataset.key=key;
+    box.oninput=()=>{recordDraft=true;setDirty()};
+    label.append(box);$('recordFields').append(label);
+  }
+  recordDraft=false;$('selection').textContent=row?'Record '+(recordIndex+1)+' of '+model.records.length:'';
+}
+function refreshLive(){
+  if(!live || renderedSource===model.source)return;
+  renderedSource=model.source;post({type:'layout',live:true,source:model.source});
+}
+function setLayout(value){
+  live=value==='live';document.body.classList.toggle('live',live);$('layout').value=value;
+  if(live){refreshLive();recordInspector()}else{renderedSource=null;post({type:'layout',live:false});draw()}
+}
+function chooseRecord(index){
+  if(!live||pending||!Number.isInteger(index)||!model.records[index])return;
+  try{applyDraft();recordIndex=index;draw();refreshLive()}catch(e){$('recordList').value=String(recordIndex);status(e.message)}
+}
+$('recordList').onchange=()=>chooseRecord(Number($('recordList').value));
+$('layout').onchange=()=>{try{applyDraft();setLayout($('layout').value);setDirty()}catch(e){$('layout').value=live?'live':'static';status(e.message)}};
+$('applyRecord').onclick=()=>commit(()=>{});
 const palette = {Mint:'#def1ed',Forest:'#164c42',Sky:'#dce9ff',Navy:'#1f4080',Lilac:'#f1e1f0',Plum:'#602855',Gold:'#f5c842',Coral:'#f48674',Crimson:'#ad2146',Teal:'#167d80',White:'#ffffff',Ink:'#172d44'};
 for(const [name,value] of Object.entries(palette)) $('preset').add(new Option(name,value));
 function status(s){$('status').textContent=s}
-function dirty(){return draft || (model && model.source!==baseline)}
+function dirty(){return draft || recordDraft || (model && model.source!==baseline)}
 function setDirty(){const now=Boolean(dirty()); if(lastDirty!==now){post({type:'dirty',value:now});lastDirty=now} $('save').disabled=!now || pending}
 function select(id){
   selected=id; activeElement=null;
@@ -68,11 +105,23 @@ function syncColor(){
   $('map').value=$('hex').value=value;$('preset').value=Object.values(palette).includes(value)?value:'';
 }
 function applyDraft(target=selected){
+  if(recordDraft){
+    const changes=Object.fromEntries([...$('recordFields').querySelectorAll('textarea')].map(box=>[box.dataset.key,box.value]));
+    model.editRecord(recordIndex,changes);recordDraft=false;
+  }
   if(!draft)return target;
   const moved=model.text(selected,Number($('runs').value)||0,$('words').value,target);draft=false;return moved;
 }
 function draw(id=selected){
-  if(!model || !frame.contentDocument?.body)return;
+  if(!model)return;
+  $('src').replaceChildren(new Option(file,'current'));
+  if(!entry)$('src').add(new Option('Return to entry','entry'));
+  for(const ref of model.fragments)$('src').add(new Option(ref,'fragment:'+ref));
+  $('open').disabled=$('src').length===1;
+  if(live){
+    recordInspector();refreshLive();$('undo').disabled=!model.past.length;$('redo').disabled=!model.future.length;setDirty();return;
+  }
+  if(!frame.contentDocument?.body)return;
   const d=frame.contentDocument;
   model.overridePriority=[...sheetText,...model.css].some(css=>/!\s*important/i.test(css));
   const {content,map}=model.project(d);mapped=map;
@@ -81,10 +130,6 @@ function draw(id=selected){
     const style=d.createElement('style');style.textContent=css;d.head.append(style);
   }
   d.body.replaceChildren(content);
-  const fragmentOpts=[...model.fragments];$('src').replaceChildren(new Option(file,'current'));
-  if(!entry)$('src').add(new Option('Return to entry','entry'));
-  for(const ref of fragmentOpts)$('src').add(new Option(ref,'fragment:'+ref));
-  $('open').disabled=$('src').length===1;
   $('element').replaceChildren();
   for(const [key,n] of model.nodes){
     const text=(model.runs(n)[0]?.value || '').trim().slice(0,40);
@@ -125,7 +170,7 @@ function positionAt(id,element,dx,dy){
 }
 function keys(e){
   const dir={ArrowLeft:'left',ArrowUp:'up',ArrowDown:'down',ArrowRight:'right'}[e.key];
-  if(e.altKey && dir){e.preventDefault();commit(()=>move(dir))}
+  if(!live && e.altKey && dir){e.preventDefault();commit(()=>move(dir))}
   if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s'){e.preventDefault();save()}
 }
 let wiredDocument;
@@ -214,14 +259,18 @@ function sendAction(type,more={}){
 }
 function save(){sendAction('save')}
 $('save').onclick=save;$('preview').onclick=()=>sendAction('preview');
+$('back').onclick=()=>post({type:'back'});
 $('open').onclick=()=>{if($('src').value!=='current')sendAction('open',{target:$('src').value,baseUrl:model.baseUrl})};
 chrome.webview.addEventListener('message',({data:m})=>{
-  if(m.type!=='sheets')busy(false);
+  if(m.type!=='sheets' && m.type!=='record')busy(false);
   if(m.type==='load'){
     revision++; model=new HtmlEdit.EditSource(m.source,m.documentUrl,!m.entry);baseline=m.source;file=m.name;entry=m.entry;selected=null;draft=false;sheetText=[];
-    $('name').textContent=file;$('version').textContent=m.version;draw();status('Choose an element to edit.');
+    recordIndex=0;recordDraft=false;renderedSource=null;
+    $('name').textContent=file;$('version').textContent=m.version;setLayout(model.scripted && m.entry?'live':'static');draw();
+    status(live?'Editing working copy':'Choose an element to edit.');
     if(model.stylesheets.length)post({type:'sheets',revision,refs:model.stylesheets.slice(0,32)});
-  }else if(m.type==='sheets' && m.revision===revision){sheetText=m.css;if(!draft)draw()}
+  }else if(m.type==='record'){chooseRecord(m.index)}
+  else if(m.type==='sheets' && m.revision===revision){sheetText=m.css;if(!live&&!draft)draw()}
   else if(m.type==='saved'){baseline=m.source;draw();status('Saved '+file)}
   else if(m.type==='error'){status(m.message)}
   setDirty();

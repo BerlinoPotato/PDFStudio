@@ -1,5 +1,6 @@
 ﻿"""Exercise the HTML editor in the specified built desktop host using real WebView2."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -9,6 +10,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser()
 parser.add_argument("host", type=Path)
+parser.add_argument("--atlas", type=Path, help="Exercise a disposable copy of this 75-record HTML document")
 args = parser.parse_args()
 host = args.host.resolve()
 runtime = next(folder for folder in (host.parent, host.parent / "_internal", root / "vendor/native-host")
@@ -22,4 +24,19 @@ with tempfile.TemporaryDirectory(prefix="html-editor-") as temp:
     subprocess.run([str(compiler), "/nologo", "/platform:x64", "/r:System.Windows.Forms.dll",
                     *["/r:" + str(dll) for dll in qa.glob("Microsoft.*.dll")], "/out:" + str(exe),
                     str(root / "tests/native/HtmlEditorAcceptance.cs")], check=True)
-    subprocess.run([str(exe), str(host), str(qa)], check=True, timeout=90)
+    extra = []
+    if args.atlas:
+        before = hashlib.sha256(args.atlas.read_bytes()).digest()
+        source = qa / "source"
+        source.mkdir()
+        shutil.copy2(args.atlas, source / "atlas.html")
+        extra = ["atlas"]
+    try:
+        result = subprocess.run([str(exe), str(host), str(qa), *extra], check=True,
+                                stdout=subprocess.PIPE, text=True, timeout=120)
+        print(result.stdout, end="")
+        if args.atlas and "PASS 75 rendered cards" not in result.stdout:
+            raise RuntimeError("The Atlas acceptance case did not run")
+    finally:
+        if args.atlas and hashlib.sha256(args.atlas.read_bytes()).digest() != before:
+            raise RuntimeError("Atlas source changed during acceptance")

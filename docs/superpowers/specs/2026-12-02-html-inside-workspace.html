@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keep HTML inside PDFStudio · Design review</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:880px;padding:clamp(18px,5vw,52px);background:#edf2f7;color:#162d43;font:17px/1.55 "Segoe UI",sans-serif}h1{line-height:1.1}section{background:white;border:1px solid #a5b7c6;border-radius:10px;overflow:hidden;margin:24px 0}header{background:#203e58;color:white;padding:12px 18px}.workspace{display:flex;min-height:240px}nav{display:grid;align-content:start;gap:8px;background:#f2f6fa;padding:14px;border-right:1px solid #c5d1db}article{padding:18px;min-width:0}button{font:inherit;text-align:left;padding:7px 10px;border:1px solid #9db0be;background:white;color:inherit;border-radius:5px;cursor:pointer}button[aria-pressed=true]{background:#d8ebf2;border-color:#286277}button:focus-visible{outline:3px solid #2469a0}details{padding:10px 0}summary{cursor:pointer;font-weight:600}[hidden]{display:none}@media(max-width:540px){.workspace{display:block}nav{display:flex;flex-wrap:wrap}}
+</style>
+<h1>Keep HTML inside PDFStudio</h1>
+<p>Drop a lesson, see it in the file list, and play it in the main reading pane. Try switching files in this design example.</p>
+<section aria-label="Workspace example"><header>PDFStudio</header><div class="workspace"><nav aria-label="Open files">
+<button aria-pressed="true" id="lesson">Training Brief.htm</button><button aria-pressed="false" id="guide">Guide.pdf</button></nav>
+<article id="html"><small>Read-only HTML</small><h2>Workshop safety</h2><p>Where is the assembly point?</p><button id="answer" aria-expanded="false">Show answer</button><p id="result" hidden>Beside the north gate.</p></article>
+<article id="pdf" hidden><small>PDF · Page 1 of 1</small><h2>Workshop guide</h2><p>Return to the lesson using the file list.</p></article></div></section>
+<details><summary>Playback, editing and closing</summary><p>Opening HTML selects its file row. Edit a copy and Preview use the same document area. Native folder and Save As dialogs still appear when a choice is needed. Switching documents pauses media and preserves the lesson position. Closing the row releases its viewer and folder grants.</p></details>
+<details><summary>Isolation and verification</summary><p>Host a separate WebView2 control within the main window. Keep Studio navigation visible and keep document scripts isolated from Studio controls. Verify a mixed PDF/HTML drop, switching back after interacting, resize, dialogs, dirty-copy prompts, and closing the document. Check the desktop window count during playback, editing and preview.</p></details>
+<script>
+const id=name=>document.getElementById(name);
+function showLesson(show){id('html').hidden=!show;id('pdf').hidden=show;id('lesson').setAttribute('aria-pressed',String(show));id('guide').setAttribute('aria-pressed',String(!show));}
+id('lesson').onclick=()=>showLesson(true);id('guide').onclick=()=>showLesson(false);
+id('answer').onclick=()=>{const answer=id('result');answer.hidden=!answer.hidden;id('answer').textContent=answer.hidden?'Show answer':'Hide answer';id('answer').setAttribute('aria-expanded',String(!answer.hidden));};
+</script>
+</html>

@@ -139,3 +139,25 @@ def test_additional_window_reuses_gui_and_survives_original_close(tmp_path, monk
     finally:
         manager.close_all()
     assert not second.extensions['workspace'].root.exists()
+
+def test_canceled_native_editor_quit_allows_later_close():
+    desktop = host()
+    desktop.window.destroy = lambda: False
+    desktop.quit()
+    assert not desktop.approved.is_set()
+    assert desktop.closing() is False
+    assert desktop.window.evaluated.wait(2)
+
+
+def test_native_quit_error_clears_approval():
+    import pytest
+
+    desktop = host()
+
+    def failed_destroy():
+        raise RuntimeError("Renderer unavailable")
+
+    desktop.window.destroy = failed_destroy
+    with pytest.raises(RuntimeError, match="Renderer unavailable"):
+        desktop.quit()
+    assert not desktop.approved.is_set()

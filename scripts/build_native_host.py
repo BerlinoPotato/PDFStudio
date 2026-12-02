@@ -31,7 +31,7 @@ metadata.write_text('using System.Reflection;\n' + '\n'.join(
     }.items()), encoding='utf-8')
 model = ROOT / 'build/HtmlEditModel.js'
 subprocess.run(['node', str(ROOT / 'web/build-html-editor.mjs'), str(model)], check=True)
-sources = ['WindowHost.cs', 'HtmlViewer.cs', 'HtmlResources.cs', 'HtmlWorkingCopy.cs', 'HtmlProjectEditor.cs']
+sources = ['WindowHost.cs', 'HtmlWorkspace.cs', 'HtmlViewer.cs', 'HtmlResources.cs', 'HtmlWorkingCopy.cs', 'HtmlProjectEditor.cs']
 for name, target in [('PDFStudioHost.exe', 'exe'), ('PDFStudio.exe', 'winexe')]:
     subprocess.run([str(compiler), '/nologo', '/optimize+', '/target:' + target, '/platform:x64',
                     '/win32icon:' + str(ROOT / 'web/dist/branding/pdfstudio.ico'),
