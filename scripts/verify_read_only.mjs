@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {spawn,execFileSync} from 'node:child_process';
+import {mkdir,readFile,readdir,unlink} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {chromium} from '../build/desktop-qa/node_modules/playwright-core/index.mjs';
+const directory=resolve('tmp/read-only-qa-'+Date.now());await mkdir(directory,{recursive:true});
+const source=join(directory,'Read-only sample.pdf'),settings=join(directory,'settings');
+execFileSync('python',['-c',"import fitz,sys;d=fitz.open();d.new_page().insert_text((40,60),'Read-only original');d.save(sys.argv[1]);d.close()",source]);
+const original=await readFile(source);
+const child=spawn(process.argv[2]||'build/desktop-venv/Scripts/python.exe',[...(process.argv[2]?[]:['run.py']),source,'--no-browser','--port','0','--data-dir',settings],{windowsHide:true,stdio:['ignore','pipe','pipe']});
+let browser;
+try{
+ const base=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Startup timed out')),30000);child.stdout.on('data',chunk=>{const match=String(chunk).match(/http:\/\/127\.0\.0\.1:\d+/);if(match){clearTimeout(timer);resolve(match[0]);}});child.on('exit',code=>{clearTimeout(timer);reject(Error('Exited '+code));});});
+ browser=await chromium.launch({channel:'msedge',headless:true});
+ const page=await browser.newPage({viewport:{width:1280,height:850}});
+ await page.goto(base);
+ await page.locator('.textLayer span').filter({hasText:'Read-only original'}).first().waitFor();
+ const session=join(settings,'Sessions',(await readdir(join(settings,'Sessions')))[0]);
+ assert.deepEqual((await readdir(session)).filter(name=>name.endsWith('.pdf')),[]);
+ await page.route('**/working-copy',async route=>{await new Promise(resolve=>setTimeout(resolve,500));await route.continue();},{times:1});
+ await page.getByRole('button',{name:'Organize',exact:true}).click();
+ await page.getByRole('button',{name:'Read',exact:true}).click();
+ await page.waitForTimeout(750);
+ assert.equal(await page.getByRole('button',{name:'Read',exact:true}).getAttribute('aria-current'),'page');
+ await page.getByRole('button',{name:'Organize',exact:true}).click();
+ await page.getByRole('button',{name:'Organize',exact:true}).and(page.locator('[aria-current="page"]')).waitFor();
+ const working=(await readdir(session)).find(name=>name.endsWith('-working.pdf'));assert.ok(working);
+ assert.deepEqual(await readFile(join(session,working)),original);
+ await unlink(join(session,working));
+ await page.getByRole('button',{name:'Read',exact:true}).click();
+ await page.reload();
+ await page.locator('.textLayer span').filter({hasText:'Read-only original'}).first().waitFor();
+ assert.deepEqual(await readFile(join(session,working)),original);
+ assert.deepEqual(await readFile(source),original);
+ // Delete only these explicitly generated QA fixture files.
+ await unlink(join(session,working));await unlink(source);
+ await page.reload();
+ const error=page.locator('.reader [role="alert"]');await error.waitFor();
+ assert.match(await error.innerText(),/original file is no longer available/);
+ assert.doesNotMatch(await error.innerText(),/127\.0\.0\.1|WinError|server response/);
+ await page.getByRole('button',{name:'Add file again',exact:true}).waitFor();
+ await page.screenshot({path:join(directory,'missing-original.png')});
+ const chooser=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add file again',exact:true}).click();await chooser;
+ console.log('PASS: direct reading, lazy copy, automatic recovery, original protection, actionable missing-file message and reopen button. Screenshot: '+join(directory,'missing-original.png'));
+}finally{await browser?.close();child.kill();}
