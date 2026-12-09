@@ -1,5 +1,7 @@
 # Offline HTML bundle playback and version label
 
+**Release decision, 2 December 2026.** Use **0.1.106** for offline HTML playback with local or embedded images. The **0.1.107** online-image review build was retired. Online image fetching and search are closed. The next application change starts from the 0.1.106 feature set and uses **0.1.108**.
+
 13:28 Bangkok start. Next checkpoint by 13:55. Reproduce with the supplied Line508 v12 file using a disposable copy. Keep all test data on the device.
 
 - Verify the version duplication against 0.1.104, then retain the workspace footer as the only app version in embedded HTML reader, editor and preview.

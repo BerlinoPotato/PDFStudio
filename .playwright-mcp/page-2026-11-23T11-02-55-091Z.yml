@@ -1,0 +1,165 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - strong [ref=e3]: PDF Studio / Read
+    - generic [ref=e4]: Design concept ? 0123 November 2026
+  - generic [ref=e5]:
+    - generic [ref=e6]:
+      - generic [ref=e7]: Proposed reading experience
+      - heading "Your thoughts, on a separate layer." [level=1] [ref=e8]: Your thoughts,on a separate layer.
+      - paragraph [ref=e9]: Highlight any words or draw a horizontal highlight anywhere on a page. Attach a comment, then decide exactly how much you want to see.
+    - generic [ref=e10]:
+      - generic [ref=e11]:
+        - generic [ref=e12]: "01"
+        - text: Select text or mark an area
+      - generic [ref=e13]:
+        - generic [ref=e14]: "02"
+        - text: Add your comment
+      - generic [ref=e15]:
+        - generic [ref=e16]: "03"
+        - text: Read with comments, markers, or a clean page
+  - main [ref=e17]:
+    - region "Interactive Read concept" [ref=e18]:
+      - generic [ref=e19]:
+        - strong [ref=e20]: Field notes.pdf
+        - generic [ref=e21]: Read
+        - generic [ref=e22]: Organize
+        - generic [ref=e23]: Edit
+        - generic [ref=e24]: Concept only
+      - generic [ref=e25]:
+        - button "Select text" [pressed] [ref=e26] [cursor=pointer]
+        - button "Horizontal highlight" [ref=e27] [cursor=pointer]
+        - button "Add comment" [ref=e28] [cursor=pointer]
+        - generic [ref=e29]: Page 1 of 1 ? Sample document
+      - group "Comment layer visibility" [ref=e30]:
+        - generic [ref=e31]: Comment layer
+        - button "Highlights + comments" [pressed] [ref=e32] [cursor=pointer]
+        - button "Markers only" [ref=e33] [cursor=pointer]
+        - button "Hide everything" [ref=e34] [cursor=pointer]
+      - generic [ref=e35]:
+        - article "Sample document. Select text to add a comment." [ref=e37]:
+          - generic [ref=e38]: FIELD NOTES / DESIGN REVIEW
+          - heading "A quieter way to read" [level=2] [ref=e39]
+          - paragraph [ref=e40]:
+            - text: Good reading leaves room for thought.
+            - generic [ref=e41]:
+              - button "Open comment 1" [expanded] [ref=e42] [cursor=pointer]: "1"
+              - mark [ref=e43]: Keep the original document intact
+            - text: while allowing the reader to capture questions, decisions, and ideas alongside it.
+          - paragraph [ref=e44]:
+            - text: A useful note can belong to
+            - generic [ref=e45]:
+              - button "Open comment 2" [ref=e46] [cursor=pointer]: "2"
+              - mark [ref=e47]: a few words, a sentence, or several lines
+            - text: . Sometimes it belongs to the empty space between ideas.
+          - heading "Room for an observation" [level=3] [ref=e48]
+          - generic "Blank area for a horizontal highlight" [ref=e49]:
+            - button "Open comment 3" [ref=e51] [cursor=pointer]: "3"
+            - generic [ref=e52]: A horizontal highlight can anchor a note in blank space.
+          - paragraph [ref=e53]: Return to the page later. Open just one thought, compare several, or put every annotation away and read without distraction.
+          - generic [ref=e54]:
+            - generic [ref=e55]: Sample content ? select any text to try
+            - generic [ref=e56]: "01"
+        - complementary "Comments" [ref=e57]:
+          - heading "Comments 3" [level=2] [ref=e58]
+          - paragraph [ref=e59]: Choose any combination to show or hide.
+          - generic [ref=e60]:
+            - button "Show selected" [ref=e61] [cursor=pointer]
+            - button "Hide selected" [ref=e62] [cursor=pointer]
+          - generic [ref=e63]:
+            - button "Show all" [ref=e64] [cursor=pointer]
+            - button "Collapse all" [ref=e65] [cursor=pointer]
+          - generic [ref=e66]:
+            - generic [ref=e67]:
+              - generic [ref=e68]:
+                - generic [ref=e69]:
+                  - checkbox "Select comment 1" [ref=e70]
+                  - text: Comment 1
+                - button "Hide" [expanded] [ref=e71] [cursor=pointer]
+              - blockquote [ref=e72]: Keep the original document intact
+              - paragraph [ref=e73]: Save a new copy with editable comments. The source document should stay untouched.
+            - generic [ref=e74]:
+              - generic [ref=e75]:
+                - generic [ref=e76]:
+                  - checkbox "Select comment 2" [ref=e77]
+                  - text: Comment 2
+                - button "Show" [ref=e78] [cursor=pointer]
+              - text: Collapsed ? page 1
+            - generic [ref=e79]:
+              - generic [ref=e80]:
+                - generic [ref=e81]:
+                  - checkbox "Select comment 3" [ref=e82]
+                  - text: Comment 3
+                - button "Show" [ref=e83] [cursor=pointer]
+              - text: Collapsed ? page 1
+          - paragraph [ref=e84]: Page 1 ? comments remain separate from the document.
+      - status [ref=e85]: Try a marker, select text, or switch to Horizontal highlight and drag across the page.
+      - generic [ref=e86]:
+        - button "Save demo comments" [ref=e87] [cursor=pointer]
+        - generic [ref=e88] [cursor=pointer]: Reload demo comments
+        - generic [ref=e89]: Demo uses a local JSON file. Production PDF saving is proposed below.
+    - generic [ref=e90]:
+      - article [ref=e91]:
+        - generic [ref=e92]: 01 / Capture
+        - heading "Two ways to leave a thought" [level=2] [ref=e93]
+        - paragraph [ref=e94]:
+          - strong [ref=e95]: "Text highlight:"
+          - text: drag over arbitrary text, including part of a line or multiple lines, then choose Add comment. The highlight follows the selected words.
+        - paragraph [ref=e96]:
+          - strong [ref=e97]: "Horizontal highlight:"
+          - text: choose the tool, then drag left or right anywhere on the page, including blank space or a scanned page. Add a comment to that band.
+        - paragraph [ref=e98]:
+          - text: A small numbered speech marker sits at the
+          - strong [ref=e99]: beginning of the highlight
+          - text: . Click it to expand or collapse its comment in the side panel. In this demo, a numbered marker represents the proposed comment icon.
+        - paragraph [ref=e100]: "Try it above: select text, then Add comment. For a blank-space note, drag across the page with Horizontal highlight active. Each drag creates one horizontal band."
+      - article [ref=e101]:
+        - generic [ref=e102]: 02 / Control
+        - heading "One, several, or everything" [level=2] [ref=e103]
+        - table [ref=e104]:
+          - rowgroup [ref=e105]:
+            - row [ref=e106]:
+              - columnheader "View" [ref=e107]
+              - columnheader "What appears on the page" [ref=e108]
+            - row [ref=e109]:
+              - cell "Highlights + comments" [ref=e110]
+              - cell "Highlights and markers, with your chosen comments expanded in the panel." [ref=e111]
+            - row [ref=e112]:
+              - cell "Markers only" [ref=e113]
+              - cell "Only a small marker at each anchor; no highlight or comment text until you open one." [ref=e114]
+            - row [ref=e115]:
+              - cell "Hide everything" [ref=e116]
+              - cell "A clean document. No highlights, markers, or comment text. The toolbar remains available." [ref=e117]
+        - paragraph [ref=e118]:
+          - text: Use an individual Show / Hide button, check several notes and use Show selected / Hide selected, or use Show all.
+          - strong [ref=e119]: Collapse all
+          - text: keeps highlights and markers visible;
+          - strong [ref=e120]: Hide everything
+          - text: removes the entire annotation layer from view.
+        - paragraph [ref=e121]: Opening one comment leaves other open comments alone. Nothing is deleted when you hide it.
+      - article [ref=e122]:
+        - generic [ref=e123]: 03 / Keep
+        - heading "Save once. Read again later." [level=2] [ref=e124]
+        - paragraph [ref=e125]:
+          - strong [ref=e126]: "Recommended production behavior:"
+          - text: Save as PDF with editable comments. Create a new copy of the PDF containing highlight / area annotations and their attached notes. Preserve the source file.
+        - paragraph [ref=e127]: On reopening in PDF Studio, restore those annotations into the separate comment layer. You can change their visibility, edit notes, and save again. Highlights must not be burned into the page image.
+        - paragraph [ref=e128]:
+          - text: "Proposed default: reopen in"
+          - strong [ref=e129]: Markers only
+          - text: for a quiet page. Remember the last view on this device; moving the PDF to another device still carries the comments.
+        - paragraph [ref=e130]: The demo saves and reloads sample comments, anchors, and view state in JSON only. It does not open, modify, or export a PDF. Other PDF readers may display editable annotations differently; compatibility needs implementation testing.
+      - article [ref=e131]:
+        - generic [ref=e132]: 04 / Design decisions for review
+        - heading "Keep the page at the center" [level=2] [ref=e133]
+        - paragraph [ref=e134]:
+          - strong [ref=e135]: "Recommended: side panel + page markers."
+          - text: Long comments stay readable without covering the document. Multiple notes can remain open, and the panel moves below the page on smaller screens.
+        - paragraph [ref=e136]:
+          - strong [ref=e137]: "Alternative: floating comment bubbles."
+          - text: Closer to the highlight, but several open comments can cover text or overlap. We can offer a single quick preview later.
+        - paragraph [ref=e138]:
+          - strong [ref=e139]: "Alternative: a separate companion file."
+          - text: Can retain app-specific details, but the PDF and its comments are easier to separate accidentally. A PDF with embedded editable annotations is the proposed primary save format.
+        - paragraph [ref=e140]: "Selection is deliberate: blank-space dragging keeps its current pan behavior until you choose Horizontal highlight. Zooming, rotation, and page changes must keep every note attached to the same document location."
+        - paragraph [ref=e141]: Before implementation, confirm the preferred save format and whether notes should open in the panel or beside their highlights. This concept is for review; these features are not yet in the application.
+    - paragraph [ref=e142]: Review prototype v1 ? Runs locally without external fonts, scripts, or uploads ? Application source and open sessions are unchanged.

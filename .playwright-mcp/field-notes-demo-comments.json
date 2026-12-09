@@ -1,0 +1,52 @@
+{
+  "format": "pdfstudio-read-concept",
+  "version": 1,
+  "mode": "comments",
+  "notes": [
+    {
+      "id": 1,
+      "quote": "Keep the original document intact",
+      "text": "Save a new copy with editable comments. The source document should stay untouched.",
+      "open": false,
+      "checked": true
+    },
+    {
+      "id": 2,
+      "quote": "a few words, a sentence, or several lines",
+      "text": "I want to highlight just the words I need, rather than the whole paragraph.",
+      "open": false,
+      "checked": false
+    },
+    {
+      "id": 3,
+      "quote": "Horizontal highlight ? blank space",
+      "text": "Add a short explanation here, even though there is no text to select.",
+      "open": false,
+      "checked": true
+    },
+    {
+      "id": 4,
+      "quote": "Return to the page",
+      "text": "A new selected-text note",
+      "open": true,
+      "checked": false,
+      "fragment": {
+        "parent": "p3",
+        "start": 0,
+        "end": 18
+      }
+    },
+    {
+      "id": 5,
+      "quote": "Horizontal highlight ? page 1",
+      "text": "A blank-space note",
+      "open": true,
+      "checked": false,
+      "area": {
+        "x": 0.16615382267878606,
+        "y": 0.6627256296742992,
+        "width": 0.24615384615384617
+      }
+    }
+  ]
+}
