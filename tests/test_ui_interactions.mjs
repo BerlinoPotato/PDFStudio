@@ -67,7 +67,7 @@ const {EditorToolbar}=await component('EditorToolbar');
 const {Inspector}=await component('Inspector',source=>source.replace("from './ui'","from './ui.mjs'"));
 const rewriteText=source=>source.replace("from './textWindows'",`from '${pathToFileURL(resolve('web/src/textWindows.ts')).href}'`).replace("from './TextPreview'","from './TextPreview.mjs'").replace("from './textFormats'",`from '${pathToFileURL(resolve('web/src/textFormats.ts')).href}'`);
 await component('TextPreview',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("import './TextPreview.css';",''));
-await component('PasteReader',rewriteText);
+await component('PasteReader',source=>rewriteText(source).replace("from './clipboard'",`from '${pathToFileURL(resolve('web/src/clipboard.ts')).href}'`));
 const {SourceReader}=await component('SourceReader',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("from './Reader'","from './Reader.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {FeedbackPanel}=await component('Feedback',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {Tools}=await component('Tools',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
@@ -1639,4 +1639,21 @@ test('native and local Close all share one unsaved list, preserving draft and HT
   assert.deepEqual(sent.find(m=>m.type==='html-workspace-close-all-commit').approved,['native-edit-1']);
   assert.match(f.container.textContent,/Native renderer changed/);
  }finally{await f.dispose();window.chrome=previous;}
+});
+test('formatted captures keep the same editable structure from Read and the empty draft',async()=>{
+ globalThis.Element=window.Element;
+ const f=await notificationAppFixture([],async()=>({html:'<p>Example</p>'}));
+ const plain='First\nSecond\nBenefit';
+ const html='<ol><li><a href="https://example.org/file">First</a></li><li>Second</li></ol><ul><li><strong>Benefit</strong></li></ul>';
+ try{
+  for(const route of ['Read','Paste text']){
+   if(route==='Paste text')await act(async()=>f.button(route).click());
+   const target=f.container.querySelector(route==='Read'?'.app-header':'textarea');
+   const event=new window.Event('paste',{bubbles:true,cancelable:true});
+   Object.defineProperty(event,'clipboardData',{value:{files:[],items:[],getData:type=>type==='text/html'?html:plain}});
+   await act(async()=>target.dispatchEvent(event));
+   await act(async()=>f.button('Source').click());
+   assert.equal(f.container.querySelector('textarea').value,'1. [First](https://example.org/file)\n2. Second\n\n- **Benefit**');
+  }
+ }finally{await f.dispose();}
 });

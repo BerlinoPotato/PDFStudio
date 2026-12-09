@@ -12,7 +12,7 @@ const Reader=lazy(()=>import('./Reader').then(module=>({default:module.Reader}))
 const SourceReader=lazy(()=>import('./SourceReader').then(module=>({default:module.SourceReader})));
 import {Notifications,type Notice} from './Notifications';
 import {importDropFiles} from './fileDrop';
-import {clipboardImages} from './clipboard';
+import {captureMarkdown,clipboardImages} from './clipboard';
 import {importProblem} from './importPolicy';
 import {useCloseWarning} from './useCloseWarning';
 const Organize=lazy(()=>import('./Organize').then(module=>({default:module.Organize})));
@@ -87,13 +87,13 @@ export default function App(){
   if(bytes<=maxDraftBytes)return true;
   setError('Each text draft can hold up to 64 MiB. Paste a smaller section.');return false;
  }
- function addPaste(text=''){
+ function addPaste(text='',formatted=false){
   if(closeBatch.current)return;
   const bytes=text.length>maxDraftBytes?text.length:new Blob([text]).size;
   if(!fitsPaste(bytes))return;
   if(docsRef.current.length+pasteDrafts.length+html.documents.length>=maxFiles){setError('Close a file before adding another draft.');return;}
   const number=++pasteSequence.current,id=crypto.randomUUID();
-  const draft:PasteDraft={id,name:number===1?'Pasted text':'Pasted text '+number,text,bytes,savedText:'',format:'markdown',preview:!!text};
+  const draft:PasteDraft={id,name:number===1?'Pasted text':'Pasted text '+number,text,bytes,savedText:'',format:'markdown',formatted,preview:!!text};
   recordAttachment(id,beginBatch(),0);setPasteDrafts(items=>[...items,draft]);selectPaste(id,true);if(text)focusFile(id);
  }
  function updatePaste(id:string,patch:Partial<PasteDraft>,delta?:TextChangeDelta){
@@ -410,8 +410,9 @@ export default function App(){
    if(!event.clipboardData)return;
    const images=clipboardImages(event.clipboardData);
    if(!images.length){
-    const text=event.clipboardData.getData('text/plain');
-    if(text&&!editing){event.preventDefault();addPaste(text);}
+    if(editing)return;
+    const capture=captureMarkdown(event.clipboardData);
+    if(capture.text){event.preventDefault();addPaste(capture.text,capture.formatted);}
     return;
    }
    event.preventDefault();

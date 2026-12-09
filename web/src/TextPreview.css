@@ -37,3 +37,11 @@
 .markdown-section strong { color:light-dark(#633e82,#d9b4fa); }
 .markdown-section code { color:light-dark(#823a18,#ffc9a1); }
 .markdown-section blockquote { border-inline-start:3px solid #69989b; padding-inline-start:1em; }
+.formatted-paste .text-section-surface { background:#e9ecef; padding:clamp(.5rem,2vw,1.5rem); }
+.formatted-paste .markdown-section { box-sizing:border-box; max-width:51rem; min-height:100%; margin:auto; padding:clamp(1.25rem,7%,6rem); background:white; color:#171717; color-scheme:light; box-shadow:0 1px 4px #172c4026; font:12pt/1.45 Aptos,Calibri,Arial,sans-serif; }
+.formatted-paste .markdown-section :is(p,li) { margin:0 0 .55em; }
+.formatted-paste .markdown-section :is(ul,ol) { margin:.55em 0; padding-inline-start:3em; }
+.formatted-paste .markdown-section li>p { margin:0; }
+.formatted-paste .markdown-section :is(strong,code,h1,h2,h3,h4,h5,h6) { color:inherit; }
+.formatted-paste .markdown-section :not(pre)>code { font:inherit; background:transparent; }
+.formatted-paste .markdown-section a { color:#236079; text-decoration:underline; }

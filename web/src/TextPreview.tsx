@@ -182,7 +182,7 @@ export function TextPreview(props:PreviewProps){
 
 export type TextChangeDelta={previous:string;replacement:string};
 export function TextSourceEditor({text,format,onChange,onFirstPaste,label='Pasted text source',placeholder,disabled,autoFocus,position}:{
-  text:string;format:TextFormat;onChange:(value:string,delta?:TextChangeDelta)=>boolean|void;onFirstPaste?:(value:string)=>void;
+  text:string;format:TextFormat;onChange:(value:string,delta?:TextChangeDelta)=>boolean|void;onFirstPaste?:(value:string,data:DataTransfer)=>void;
   label?:string;placeholder?:string;disabled?:boolean;autoFocus?:boolean;position?:TextPosition;
 }){
   const count=Math.max(1,Math.ceil(text.length/PAGE_CHARS)),{page,go}=usePage(count,position);
@@ -238,8 +238,8 @@ export function TextSourceEditor({text,format,onChange,onFirstPaste,label='Paste
         onKeyDown={e=>{rememberSelection();const d=e.key==='PageDown'?1:e.key==='PageUp'?-1:0,el=e.currentTarget;
           if(d&&page+d>=0&&page+d<count&&(e.altKey||(d<0?el.scrollTop<=1:el.scrollHeight-el.clientHeight-el.scrollTop<=2))){e.preventDefault();reverse.current=d<0;navigate(page+d);}
         }}
-        onPaste={e=>{rememberSelection();const clip=e.clipboardData.getData('text/plain');if(!clip)return;
-          if(!text&&onFirstPaste){e.preventDefault();onFirstPaste(clip);return;}
+        onPaste={e=>{rememberSelection();const clip=e.clipboardData.getData('text/plain');if(!text&&onFirstPaste&&(clip||e.clipboardData.types?.includes('text/html'))){e.preventDefault();onFirstPaste(clip,e.clipboardData);return;}
+          if(!clip)return;
           if(text.length+clip.length>PAGE_CHARS){e.preventDefault();const el=e.currentTarget;edit(part.slice(0,el.selectionStart)+clip+part.slice(el.selectionEnd),el.selectionStart+clip.length);}
         }} onChange={e=>edit(e.target.value,e.target.selectionStart)}/>
     </div></>;
