@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import codecs
 import io
 import json
 import secrets
@@ -14,6 +15,7 @@ from . import pdf_backend as fitz
 from flask import Flask, abort, g, jsonify, request, send_file, send_from_directory
 from werkzeug.exceptions import HTTPException
 
+from .source_pages import source_page
 from .images import IMAGE_EXTENSIONS
 from . import __version__
 from . import engine, templates, utilities
@@ -61,8 +63,8 @@ def create_app(data_dir: Path | None = None, *, testing=False):
                 abort(403, "Open PDF Studio in its browser window, then try again.")
             # MuPDF operations are serialized; independent HTTP file transfers
             # still use their own streams. MuPDF itself is not thread-safe.
-            source_preparation = request.path.startswith("/api/documents/") and request.path.endswith("/prepare")
-            if not request.path.startswith(("/api/import-jobs", "/api/source-jobs", "/api/feedback", "/api/open-files")) and request.path not in {"/api/quit", "/api/save", "/api/text-drafts/save", "/api/text-drafts/markdown", "/api/preferences", "/api/launch", "/api/choose-files", "/api/import-paths"} and not source_preparation:
+            source_operation = request.endpoint in {"prepare_source", "source_content"}
+            if not request.path.startswith(("/api/import-jobs", "/api/source-jobs", "/api/feedback", "/api/open-files")) and request.path not in {"/api/quit", "/api/save", "/api/text-drafts/save", "/api/text-drafts/markdown", "/api/preferences", "/api/launch", "/api/choose-files", "/api/import-paths"} and not source_operation:
                 workspace.lock.acquire()
                 g.studio_locked = True
 
@@ -342,11 +344,14 @@ def create_app(data_dir: Path | None = None, *, testing=False):
 
     @app.get("/api/documents/<key>/source")
     def source_content(key):
-        doc = workspace.document(key, pdf=False)
-        if not doc.source:
+        with workspace.lock:
+            doc = workspace.document(key, pdf=False)
+            source = doc.source
+        if not source:
             raise ValueError("This document has no text or HTML source view.")
-        source = doc.source
-        return jsonify(text=source.text, html=reader_html(source.html) if source.kind != "text" else "", encoding=source.encoding, kind=source.kind, layout=source.layout, warnings=source.warnings)
+        page = source_page(source, doc.name, request.args)
+        return jsonify(**page, html=reader_html(source.html, markdown=source.kind == "markdown") if source.html else "",
+                       encoding=source.encoding, kind=source.kind, layout=source.layout, warnings=source.warnings)
 
     @app.post("/api/documents/<key>/prepare")
     def prepare_source(key):
@@ -490,7 +495,7 @@ def create_app(data_dir: Path | None = None, *, testing=False):
         data = request.get_json()
         text = data.get("text") if isinstance(data, dict) else None
         if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
-            raise ValueError("Enter text within the 8 MB draft limit.")
+            raise ValueError("Enter text within the 64 MiB draft limit.")
         return data, text
 
     @app.post("/api/text-drafts/markdown")
@@ -504,12 +509,30 @@ def create_app(data_dir: Path | None = None, *, testing=False):
                     raise ValueError("Select a Markdown source document.")
                 assets = dict(source.assets)
         content, _ = formatted_html(text, "markdown", assets, preserve_lines=not data.get("documentId"))
-        return jsonify(html=reader_html(content))
+        return jsonify(html=reader_html(content, markdown=True))
 
     @app.post("/api/text-drafts/save")
     def save_draft():
-        data, text = draft_payload()
-        destination = choose_copy(data.get("name") or "Pasted text.txt", lambda: io.BytesIO(text.encode("utf-8")))
+        if request.mimetype == "text/plain":
+            if request.content_length is not None and request.content_length > MAX_TEXT_BYTES:
+                raise ValueError("Enter text within the 64 MiB draft limit.")
+            request.max_content_length = MAX_TEXT_BYTES + 1
+            raw = request.get_data(cache=False)
+            if len(raw) > MAX_TEXT_BYTES:
+                raise ValueError("Enter text within the 64 MiB draft limit.")
+            # Decode bounded pieces so one astral character does not expand
+            # the entire draft into a second, four-byte-per-character string.
+            decoder = codecs.getincrementaldecoder("utf-8")()
+            blocks = memoryview(raw)
+            for offset in range(0, len(raw), 1024 * 1024):
+                decoder.decode(blocks[offset:offset + 1024 * 1024])
+            decoder.decode(b"", final=True)
+            name = request.args.get("name")
+        else:
+            data, text = draft_payload()
+            raw = text.encode("utf-8")
+            name = data.get("name")
+        destination = choose_copy(name or "Pasted text.txt", lambda: io.BytesIO(raw))
         if destination is None:
             return jsonify(saved=False)
         return jsonify(saved=True, name=destination.name)

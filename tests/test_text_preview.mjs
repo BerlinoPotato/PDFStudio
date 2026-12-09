@@ -10,7 +10,7 @@ const {default:React, act} = await load('react/index.js');
 const {renderToStaticMarkup} = await load('react-dom/server.node.js');
 const {transformWithOxc} = await load('vite/dist/node/index.js');
 
-let TextPreview, textFormatForName;
+let TextPreview, TextSourceEditor, textFormatForName;
 before(async () => {
   const cache = resolve(modules,'.cache/pdfstudio-text-check');
   await mkdir(cache, {recursive:true});
@@ -21,12 +21,12 @@ before(async () => {
   globalThis.DOMParser = dom.window.DOMParser;
   globalThis.XMLSerializer = dom.window.XMLSerializer;
   await writeFile(resolve(cache,'api.mjs'), 'export const api=(...args)=>globalThis.markdownApi(...args)');
-  for (const file of ['textFormats.ts','TextPreview.tsx']) {
-    const source = (await readFile('web/src/' + file, 'utf8')).replace(/import '.\/TextPreview.css';/, '').replaceAll("'./api'", "'./api.mjs'").replaceAll("'./textFormats'", "'./textFormats.mjs'");
+  for (const file of ['textFormats.ts','textWindows.ts','TextPreview.tsx']) {
+    const source = (await readFile('web/src/' + file, 'utf8')).replace(/import '.\/TextPreview.css';/, '').replaceAll("'./api'", "'./api.mjs'").replaceAll("'./textWindows'", "'./textWindows.mjs'").replaceAll("'./textFormats'", "'./textFormats.mjs'");
     const compiled = await transformWithOxc(source, file, {jsx:{runtime:'automatic'}});
     await writeFile(resolve(cache,file.replace(/\.tsx?$/,'.mjs')),compiled.code);
   }
-  ({TextPreview} = await import(pathToFileURL(resolve(cache,'TextPreview.mjs'))));
+  ({TextPreview, TextSourceEditor} = await import(pathToFileURL(resolve(cache,'TextPreview.mjs'))));
   ({textFormatForName} = await import(pathToFileURL(resolve(cache,'textFormats.mjs'))));
 });
 function preview(format, text, images) {
@@ -103,4 +103,81 @@ test('incomplete SQL literals and groups stay exactly readable as source',()=>{
 test('malformed WebVTT without the header separator stays visible',()=>{
   const input='WEBVTT\n00:00:01.000 --> 00:00:03.000\nVisible caption';
   assert.equal(preview('vtt',input).querySelector('pre').textContent,input);
+});
+
+test('large previews mount only the selected section and expose syntax color on Markdown source',async()=>{
+  const value='hello '.repeat(65536)+'LAST';
+  const {createRoot}=await load('react-dom/client.js');
+  const container=document.createElement('div');
+  const root=createRoot(container),position={current:0};
+  try {
+    await act(async()=>root.render(React.createElement(TextPreview,{text:value,format:'text',position})));
+    assert.ok(container.querySelector('pre').textContent.length<20000);
+    await act(async()=>container.querySelector('[aria-label="Last section"]').click());
+    assert.match(container.querySelector('pre').textContent,/LAST$/);
+    assert.ok(position.current>0);
+    await act(async()=>root.render(React.createElement(TextPreview,{text:'# Title',format:'markdown',source:true})));
+    assert.equal(container.querySelector('pre span').textContent,'# Title');
+  } finally {await act(async()=>root.unmount());}
+});
+test('source editor keeps an entire draft behind a bounded editable section',async()=>{
+  const {createRoot}=await load('react-dom/client.js');
+  const container=document.createElement('div'),root=createRoot(container),position={current:0};
+  const original='# heading\n'.repeat(3000)+'LAST';
+  try {
+    await act(async()=>root.render(React.createElement(TextSourceEditor,{text:original,format:'markdown',onChange:()=>{},position})));
+    assert.ok(container.querySelector('textarea').value.length<20000);
+    assert.ok(container.querySelector('pre span'));
+    await act(async()=>container.querySelector('[aria-label="Last section"]').click());
+    assert.match(container.querySelector('textarea').value,/LAST$/);
+  } finally {await act(async()=>root.unmount());}
+});
+
+test('a long open Markdown fence is completed for this rendered section and stays exact in source',async()=>{
+  const {createRoot}=await load('react-dom/client.js');
+  const el=document.createElement('div'),root=createRoot(el),calls=[];
+  globalThis.markdownApi=async(path,body)=>{calls.push(body.text);return {html:'<h1>Heading</h1><a href="https://remote.invalid">Link</a><img src="https://remote.invalid/pixel" alt="missing"><script>alert(1)</script>'};};
+  const text='~~~sql\n'+'select 1;\n'.repeat(5000);
+  try{
+    await act(async()=>root.render(React.createElement(TextPreview,{text,format:'markdown'})));
+    assert.match(calls[0],/\n~~~$/);
+    assert.equal(el.querySelector('.markdown-section a').textContent,'Link');
+    assert.equal(el.querySelector('a[href],img[src],script'),null);
+    assert.match(el.textContent,/missing/);
+    await act(async()=>root.render(React.createElement(TextPreview,{text,format:'markdown',source:true})));
+    assert.ok(!el.querySelector('pre').textContent.trimEnd().endsWith('~~~'));
+  }finally{await act(async()=>root.unmount());delete globalThis.markdownApi;}
+});
+
+test('windowed Markdown preview and source move across sections with a wheel gesture, one section at a time',async()=>{
+ const {createRoot}=await load('react-dom/client.js');
+ const container=document.createElement('div'),root=createRoot(container),position={current:0};
+ try{
+  await act(async()=>root.render(React.createElement(TextPreview,{text:'## heading\n'.repeat(7000),format:'markdown',source:true,position})));
+  const surface=container.querySelector('.text-section-surface');
+  await act(async()=>surface.dispatchEvent(new window.WheelEvent('wheel',{bubbles:true,deltaY:50})));
+  assert.equal(position.current,1);
+  await act(async()=>surface.dispatchEvent(new window.KeyboardEvent('keydown',{key:'PageUp',bubbles:true})));
+  assert.equal(position.current,0);
+ }finally{await act(async()=>root.unmount());}
+});
+test('rejected source paste leaves original section, caret, and byte-delta context intact',async()=>{
+ const {createRoot}=await load('react-dom/client.js');
+ const container=document.createElement('div'),root=createRoot(container),position={current:1};
+ const text='x'.repeat(60000);
+ let delta,proposed;
+ try {
+  await act(async()=>root.render(React.createElement(TextSourceEditor,{text,format:'text',position,onChange:(next,change)=>{proposed=next;delta=change;return false;}})));
+  const field=container.querySelector('textarea'),original=field.value;
+  field.setSelectionRange(5,9);
+  const event=new window.Event('paste',{bubbles:true,cancelable:true});
+  Object.defineProperty(event,'clipboardData',{value:{getData:()=> '??'}});
+  await act(async()=>field.dispatchEvent(event));
+  assert.equal(event.defaultPrevented,true);
+  assert.equal(field.value,original);
+  assert.equal(field.selectionStart,5);
+  assert.equal(field.selectionEnd,9);
+  assert.equal(position.current,1);
+  assert.equal(new Blob([proposed]).size,new Blob([text]).size-new Blob([delta.previous]).size+new Blob([delta.replacement]).size);
+ } finally{await act(async()=>root.unmount());}
 });

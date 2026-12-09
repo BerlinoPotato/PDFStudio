@@ -7,12 +7,14 @@ import html
 from html.parser import HTMLParser
 import re
 import unicodedata
+from threading import Lock
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from .images import IMAGE_EXTENSIONS
 
-MAX_TEXT_BYTES = 8 * 1024 * 1024
-AUTO_PDF_BYTES = 512 * 1024
+from .source_pages import PAGE_THRESHOLD
+
+MAX_TEXT_BYTES = 64 * 1024 * 1024
 OFFICE_EXTENSIONS = {".doc", ".docx", ".ppt", ".pptx", ".odt", ".odp", ".rtf"}
 HTML_EXTENSIONS = {".html", ".htm"}
 MARKDOWN_EXTENSIONS = {".md", ".markdown"}
@@ -27,12 +29,14 @@ class TextConfirmationRequired(ValueError):
 
 
 def readable(text):
+    if text.isascii() and not re.search(r"[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f]", text):
+        return True
     return not text or ("\x00" not in text and sum(c.isprintable() or c in "\n\r\t\f\x1b" or unicodedata.category(c) == "Cf" for c in text) / len(text) >= .98)
 
 
 def decode_text(data: bytes, *, force=False, encoding=""):
     if len(data) > MAX_TEXT_BYTES:
-        raise ValueError("Use a text file below 8 MB. Split larger logs into smaller files first.")
+        raise ValueError("Use a text file of 64 MiB or less. Split larger logs into smaller files first.")
     if encoding and encoding not in ENCODINGS:
         raise ValueError("Choose a supported text encoding.")
     candidates = [encoding] if encoding else (["utf-16"] if data.startswith((b"\xff\xfe", b"\xfe\xff")) else ["utf-8-sig"])
@@ -232,6 +236,8 @@ class Source:
     warnings: list[str] = field(default_factory=list)
     layout: dict = field(default_factory=lambda: dict(DEFAULT_LAYOUT))
     assets: dict = field(default_factory=dict)
+    checkpoints: list = field(default_factory=list, repr=False)
+    checkpoint_lock: Lock = field(default_factory=Lock, repr=False, compare=False)
 
 
 def read_source(data, name, *, force=False, encoding="", assets=None):
@@ -245,10 +251,32 @@ def read_source(data, name, *, force=False, encoding="", assets=None):
     text, detected = decode_text(data, force=force, encoding=encoding)
     kind = "text" if force else "html" if suffix in HTML_EXTENSIONS else "markdown" if suffix in MARKDOWN_EXTENSIONS else "text"
     captured = {}
-    value, notes = formatted_html(text, kind, assets, captured)
+    if kind == "text" or (kind == "markdown" and len(text) > PAGE_THRESHOLD):
+        value, notes = "", []
+        if kind == "markdown" and assets:
+            # Temporary upload paths disappear after import. Snapshot only image
+            # companions supplied in this batch whose names occur in this source.
+            pending = {key for key in assets if Path(key).suffix in {".png", ".jpeg", ".jpg"}}
+            if pending:
+                resolver = StaticHTML(assets, captured)
+                # Allow for URL-encoded UTF-8 filenames spanning a chunk boundary.
+                overlap = 12 * max(map(len, pending))
+                for start in range(0, len(text), 65536):
+                    sample = text[max(0, start-overlap):start+65536]
+                    lower = sample.casefold()
+                    decoded = unquote(sample).casefold() if "%" in sample else lower
+                    found = {key for key in pending if key in lower or key in decoded}
+                    for key in sorted(found):
+                        resolver.resource(quote(key))
+                    pending -= found
+                    if not pending:
+                        break
+    else:
+        value, notes = formatted_html(text, kind, assets, captured)
     return Source(text, kind, detected, value, suffix not in HTML_EXTENSIONS | MARKDOWN_EXTENSIONS | TEXT_EXTENSIONS, notes, assets=captured)
 
 
-def reader_html(content):
+def reader_html(content, *, markdown=False):
+    markdown_colors = "html{color-scheme:light dark}h1,h2,h3,h4,h5,h6{color:light-dark(#234f83,#9ec9ff)}a{color:light-dark(#006270,#79d2df)}strong{color:light-dark(#633e82,#d9b4fa)}code{color:light-dark(#823a18,#ffc9a1)}blockquote{border-inline-start:3px solid #69989b;padding-inline-start:1em}" if markdown else ""
     policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
-    return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + html.escape(policy, quote=True) + '"><style>body{margin:24px;font:16px/1.65 sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #aaa;padding:6px}pre{white-space:pre-wrap;tab-size:4}</style></head><body>' + content + "</body></html>"
+    return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + html.escape(policy, quote=True) + '"><style>body{margin:24px;font:16px/1.65 sans-serif;overflow-wrap:anywhere}' + markdown_colors + 'img{max-width:100%;height:auto}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #aaa;padding:6px}pre{white-space:pre-wrap;tab-size:4}</style></head><body>' + content + "</body></html>"

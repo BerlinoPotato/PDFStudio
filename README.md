@@ -177,6 +177,11 @@ preview, or paste plain text directly into the reading workspace. Switch between
 CSV, WebVTT or plain text in the format selector. **Save as** writes the UTF-8
 source to a file you choose. Drafts stay in the current window until closed.
 Closing an unsaved draft offers to save it, keep it open or discard it.
+Switch between open text documents using the tab strip. Markdown syntax is colored
+in Source, and headings, links, emphasis and code have distinct colors in Preview.
+Routine notices clear after six seconds; warnings and errors clear after twelve.
+Hovering or focusing a notice pauses the timer. Save and discard decisions wait
+for your choice.
 
 Imported JSON, SQL and XML have syntax-colored previews. CSV opens as a table
 and WebVTT shows timed captions. Markdown can display PNG/JPEG companions
@@ -190,9 +195,11 @@ Companion PNG/JPG images and CSS are included only when explicitly supplied in
 the same batch, with unique filenames. Inline SVG is supported. **Prepare PDF**
 creates a temporary paginated copy when needed; review complex HTML layouts.
 
-Text and Markdown prepare temporary PDF pages automatically up to 512 KB.
-Larger text files open immediately in the text reader, with optional PDF preparation.
-The text limit is 8 MB; generated documents are limited to 2,000 pages.
+Text and Markdown open directly without creating PDF pages. Choose **Prepare PDF**
+when you need pagination, export or PDF tools. The limit for a text file or pasted
+draft is 64 MiB (UTF-8 for pasted text). Larger documents display in sections;
+use the section controls to jump through the source. Generated PDFs retain the
+2,000-page limit. Open further pasted drafts with **+** or **Ctrl+N**.
 **Edit text** changes a working draft. **PDF layout** controls paper, orientation,
 font size and wrapping; **Update PDF preview** applies the draft and layout.
 Drafts persist when changing files or workflows. Refreshing a PDF that has page

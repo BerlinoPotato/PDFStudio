@@ -38,12 +38,19 @@ def upload(client, headers, name, data):
     return wait_job(client, headers, "/api/import-jobs/" + result.json["id"])
 
 
+def explicitly_prepare(client, headers, public):
+    assert not public["pdfReady"]
+    job = client.post(f'/api/documents/{public["id"]}/prepare', headers=headers, json={}).json["id"]
+    assert not wait_job(client, headers, "/api/source-jobs/" + job)["error"]
+    assert client.post("/api/source-jobs/" + job + "/commit", headers=headers, json={}).json["pdfReady"]
+
+
 @pytest.mark.parametrize("name", ["sample.txt", "sample.text", "sample.log", "sample.vtt", "sample.json", "sample.unknown", "README"])
 def test_known_and_confident_unfamiliar_text_formats_open_without_confirmation(name):
     source = read_source(b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCaption text\n", name)
     assert source.kind == "text"
     assert "00:00:01.000 --> 00:00:02.000" in source.text
-    assert "Caption text" in source.html
+    assert source.html == ""
     assert source.fallback == (name in {"sample.unknown", "README"})
 
 
@@ -110,6 +117,7 @@ def test_markdown_and_text_edits_generate_real_pages_without_modifying_originals
     app, client, headers = session
     original = b"# Heading\n\n**Bold text**\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```\ncode line\n```"
     document = upload(client, headers, "notes.md", original)["documents"][0]
+    explicitly_prepare(client, headers, document)
     internal = app.extensions["workspace"].document(document["id"])
     with fitz.open(internal.path) as pdf:
         text = pdf[0].get_text()
@@ -152,6 +160,8 @@ def test_remembered_encoding_still_validates_content_and_separate_pdf_exports_ar
     result = client.post("/api/import-jobs", headers=headers, data={"files": [(io.BytesIO(b"caf\xe9"), "same.blob"), (io.BytesIO(b"another file"), "same.txt")], "textDefaults": '{".blob":"cp1252"}'})
     state = wait_job(client, headers, "/api/import-jobs/" + result.json["id"])
     assert not state["errors"] and len(state["documents"]) == 2
+    for doc in state["documents"]:
+        explicitly_prepare(client, headers, doc)
     export = client.post("/api/export/separate", headers=headers, json={"ids": [doc["id"] for doc in state["documents"]]})
     assert export.status_code == 200
     import zipfile
@@ -164,6 +174,7 @@ def test_remembered_encoding_still_validates_content_and_separate_pdf_exports_ar
 def test_failed_preparation_keeps_previous_pdf_and_source(session, monkeypatch):
     app, client, headers = session
     document = upload(client, headers, "notes.txt", b"Keep this content")["documents"][0]
+    explicitly_prepare(client, headers, document)
     internal = app.extensions["workspace"].document(document["id"])
     previous = internal.path.read_bytes()
     def fail(*_args, **_options):
@@ -179,6 +190,7 @@ def test_long_lines_wrap_without_losing_text_and_unwrapped_overflow_keeps_previo
     app, client, headers = session
     original = "Long line: " + "A" * 1000 + "\nThai \u0e44\u0e17\u0e22"
     public = upload(client, headers, "wide.log", original.encode())["documents"][0]
+    explicitly_prepare(client, headers, public)
     doc = app.extensions["workspace"].document(public["id"])
     with fitz.open(doc.path) as pdf:
         text = "".join(page.get_text() for page in pdf)
@@ -196,7 +208,9 @@ def test_larger_logs_open_for_reading_without_waiting_for_pagination(session):
     public = upload(client, headers, "large.log", original)["documents"][0]
     assert not public["pdfReady"] and public["sourceKind"] == "text"
     source = client.get(f'/api/documents/{public["id"]}/source', headers=headers).json
-    assert source["text"].encode() == original and source["html"] == ""
+    assert source["text"].encode() == original[:65536] and source["paged"] and source["html"] == ""
+    full = client.get(f'/api/documents/{public["id"]}/source?full=1', headers=headers).json
+    assert full["text"].encode() == original
 
 
 def test_static_svg_survives_html_reading_and_renders_in_the_pdf(session):

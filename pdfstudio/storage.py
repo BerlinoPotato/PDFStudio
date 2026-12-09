@@ -139,27 +139,16 @@ class Workspace:
         (self.root / (document.id + '-read-layer.pdf')).unlink(missing_ok=True)
         del self.documents[key]
 
-    def import_source(self, data, name, source, pdf_bytes=None):
+    def import_source(self, data, name, source):
         with self.lock:
             self.ensure_root()
             self.check_capacity()
-            if pdf_bytes:
-                path = self.root / ("prepared-" + uuid.uuid4().hex + ".pdf")
-                path.write_bytes(pdf_bytes)
-                try:
-                    document = self._import_pdf(path, name, source.kind)
-                finally:
-                    path.unlink(missing_ok=True)
-            else:
-                key = uuid.uuid4().hex
-                path = self.root / (key + ".source")
-                path.write_bytes(data)
-                document = Document(key, safe_name(name), path, kind=source.kind, fingerprint=hashlib.sha256(data).hexdigest())
-                self.documents[key] = document
-            original = self.root / (document.id + ".original")
-            original.write_bytes(data)
-            document.name = import_display_name(name)
-            document.source_path, document.source = original, source
+            key = uuid.uuid4().hex
+            path = self.root / (key + ".source")
+            path.write_bytes(data)
+            document = Document(key, import_display_name(name), path, kind=source.kind,
+                                fingerprint=hashlib.sha256(data).hexdigest(), source_path=path, source=source)
+            self.documents[key] = document
             return document
 
     def import_pdf(self, path: Path, name: str, kind="pdf", password="", *, reference=False) -> Document:
@@ -212,22 +201,13 @@ class Workspace:
     def import_bytes(self, data: bytes, name: str, password="", *, force_text=False, encoding="", assets=None) -> Document:
         self.ensure_root()
         suffix = Path(name).suffix.lower()
-        from .source_formats import OFFICE_EXTENSIONS, AUTO_PDF_BYTES, read_source
+        from .source_formats import OFFICE_EXTENSIONS, read_source
         if suffix not in OFFICE_EXTENSIONS | IMAGE_EXTENSIONS | {".pdf"}:
             if data.startswith(b"%PDF-"):
                 suffix = ".pdf"
             else:
                 source = read_source(data, name, force=force_text, encoding=encoding, assets=assets)
-                pdf_bytes = None
-                if source.kind != "html" and len(data) <= AUTO_PDF_BYTES:
-                    from .source_worker import render_pdf
-                    try:
-                        pdf_bytes = render_pdf(source.html, source.layout)
-                    except ValueError as error:
-                        source.warnings.append(str(error) + " The text is available to read.")
-                elif source.kind != "html":
-                    source.warnings.append("This larger text file is ready to read. Choose Prepare PDF when you need page previews or PDF export.")
-                return self.import_source(data, name, source, pdf_bytes)
+                return self.import_source(data, name, source)
         path = self.root / f"upload-{uuid.uuid4().hex}{suffix}"
         path.write_bytes(data)
         try:

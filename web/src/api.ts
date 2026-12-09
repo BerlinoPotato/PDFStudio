@@ -24,3 +24,14 @@ export function uploadFiles(files:File[],password:string,onProgress:(percent:num
   xhr.onerror=()=>reject(Error('The local app connection was interrupted.'));xhr.send(form);
  });
 }
+
+
+export async function savePasteText(name:string,text:string):Promise<{saved:boolean}>{
+ if(text.length<128*1024)return api('/text-drafts/save',{name,text});
+ const response=await fetch('/api/text-drafts/save?name='+encodeURIComponent(name),{
+  method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8','X-Studio-Token':csrf},body:new Blob([text]),
+ });
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||`Save failed (${response.status}).`);
+ return result;
+}

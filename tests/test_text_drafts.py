@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 
 from pdfstudio.app import create_app
 
@@ -37,9 +37,10 @@ def test_save_draft_cancellation_collision_and_unicode(studio, tmp_path):
     assert (tmp_path / "Pasted text_2.md").read_bytes() == data["text"].encode("utf-8")
 
 
-@pytest.mark.parametrize("value", [None, 3, "a" * (8 * 1024 * 1024 + 1)], ids=["null", "number", "oversize"])
+@pytest.mark.parametrize("value", [None, 3, "a" * (64 * 1024 * 1024 + 1)], ids=["null", "number", "oversize"])
 def test_draft_invalid_text(studio, value):
-    _, client, headers = studio
+    app, client, headers = studio
+    app.extensions["choose_save"] = lambda *_: pytest.fail("Invalid input reached save dialog")
     assert client.post("/api/text-drafts/save", json={"text": value}, headers=headers).status_code == 400
 
 

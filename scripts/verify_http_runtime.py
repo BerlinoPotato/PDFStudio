@@ -139,17 +139,34 @@ def main():
     assert workbook.startswith(b"PK")
     print("PASS: bundled Thai font/template preview, ruled-table detection and Excel export")
     if args.sources:
-        prepared = []
+        def prepare(item, options=None):
+            assert not item["pdfReady"] and not item["pages"], item["name"]
+            job, _ = request(f'/api/documents/{item["id"]}/prepare', {"options": options or {}})
+            deadline = time.monotonic() + 120
+            while True:
+                state, _ = request("/api/source-jobs/" + job["id"])
+                if state["done"]:
+                    break
+                assert time.monotonic() < deadline, "Source preparation timed out"
+                time.sleep(.2)
+            assert not state["error"], state["error"]
+            converted, _ = request("/api/source-jobs/" + job["id"] + "/commit", {})
+            assert converted["id"] == item["id"] and converted["revision"] == item["revision"] + 1
+            assert converted["pdfReady"] and converted["pages"]
+            return converted
+
+        opened_sources = []
         if args.encoding_recovery:
             upload("legacy.custom", b"caf\xe9", job=True, error_code="open-as-text")
             upload("legacy.custom", b"caf\xe9", job=True, fields={"forceText": "1", "encoding": "utf-8"}, error_code="open-as-text")
             legacy = upload("legacy.custom", b"caf\xe9", job=True, fields={"forceText": "1", "encoding": "cp1252"})
-            assert legacy["sourceKind"] == "text" and legacy["pdfReady"]
+            assert legacy["sourceKind"] == "text" and not legacy["pdfReady"] and not legacy["pages"]
         for name in ("captions.vtt", "notes.text", "readable.custom"):
             opened = upload(name, b"WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nReadable caption\n", job=True)
-            assert opened["sourceKind"] == "text" and opened["pdfReady"] and opened["pages"]
-            prepared.append(opened)
+            assert opened["sourceKind"] == "text" and not opened["pdfReady"] and not opened["pages"]
+            opened_sources.append(opened)
         markdown = upload("notes.md", b"# Runtime heading\n\n**Formatted Markdown**\n\n| A | B |\n|---|---|\n| 1 | 2 |", job=True)
+        markdown = prepare(markdown)
         data, _ = request(markdown["url"])
         with fitz.open(stream=data, filetype="pdf") as pdf:
             assert "Formatted Markdown" in "".join(page.get_text() for page in pdf)
@@ -159,22 +176,13 @@ def main():
         source, _ = request(f'/api/documents/{native["id"]}/source')
         assert "Local HTML content" in source["html"] and "sandbox" not in source["html"]
         assert "alert(1)" not in source["html"] and "https://example.invalid" not in source["html"]
-        job, _ = request(f'/api/documents/{native["id"]}/prepare', {"options": {"paper": "Letter", "orientation": "landscape"}})
-        deadline = time.monotonic() + 120
-        while True:
-            state, _ = request("/api/source-jobs/" + job["id"])
-            if state["done"]:
-                break
-            assert time.monotonic() < deadline, "Source preparation timed out"
-            time.sleep(.2)
-        assert not state["error"], state["error"]
-        converted, _ = request("/api/source-jobs/" + job["id"] + "/commit", {})
-        assert converted["id"] == native["id"] and converted["revision"] == 1
+        converted = prepare(native, {"paper": "Letter", "orientation": "landscape"})
         data, _ = request(converted["url"])
         with fitz.open(stream=data, filetype="pdf") as pdf:
             assert "Local HTML content" in pdf[0].get_text()
             assert pdf[0].rect.width > pdf[0].rect.height and pdf[0].get_images()
-        artifact, _ = request("/api/export/separate", {"ids": [prepared[0]["id"], converted["id"]]})
+        captions = prepare(opened_sources[0])
+        artifact, _ = request("/api/export/separate", {"ids": [captions["id"], converted["id"]]})
         data, _ = request(artifact["url"])
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             assert len(archive.namelist()) == 2 and all(name.endswith(".pdf") for name in archive.namelist())

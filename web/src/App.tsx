@@ -1,11 +1,12 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {BookOpen,Layers,Pencil,Wrench,Plus,Files,X,Sun,Moon,Undo2,Redo2,Eye,Download,ChevronLeft,ChevronRight,AlertCircle,Loader2,LockKeyhole,ShieldCheck,Power,Settings,MessageSquare} from 'lucide-react';
-import {api,nativeSave,setToken,uploadFiles} from './api';
+import {api,nativeSave,setToken,uploadFiles,savePasteText} from './api';
 import {Dialog,Empty,Field} from './ui';
 import {BrandLogo} from './BrandLogo';
 import {confirmHtmlWorkspaceQuit,connectHtmlWorkspace,htmlCommand,shouldActivateImportedDocument,type HtmlState} from './htmlWorkspace';
 import {HtmlFileRow,HtmlWorkspacePane} from './HtmlWorkspacePane';
-import {PasteReader,PasteRow,pasteFilename,type PasteDraft} from './PasteReader';
+import type {TextChangeDelta} from './TextPreview';
+import {PasteReader,PasteRow,TextTabs,TextPanel,pasteFilename,type TextViews,type PasteDraft} from './PasteReader';
 import {FileListItem} from './FileListItem';
 const Reader=lazy(()=>import('./Reader').then(module=>({default:module.Reader})));
 const SourceReader=lazy(()=>import('./SourceReader').then(module=>({default:module.SourceReader})));
@@ -40,36 +41,55 @@ export default function App(){
  const [pasteDrafts,setPasteDrafts]=useState<PasteDraft[]>([]),[pasteId,setPasteId]=useState(''),[pasteSaving,setPasteSaving]=useState(false);
  const [pasteClose,setPasteClose]=useState<{id:string;quit:boolean;remaining:string[]}|null>(null);
  const pasteSequence=useRef(0),pasteSavingRef=useRef(false),pasteSelection=useRef('');
+ const textPositions=useRef(new Map<string,TextViews>()),focusPaste=useRef('');
+ function positionsFor(id:string){
+  let positions=textPositions.current.get(id);
+  if(!positions){positions={source:{current:0},preview:{current:0}};textPositions.current.set(id,positions);}
+  return positions;
+ }
  const currentPaste=pasteDrafts.find(draft=>draft.id===pasteId);
- function selectPaste(id:string){
+ function selectPaste(id:string,focus=false){
+  focusPaste.current=focus?id:'';
   selectionRevision.current++;if(nativeSelection.current)htmlCommand('hide');
   pasteSelection.current=id;setPasteId(id);setMode('Read');setReaderFocus(false);
  }
  function clearPasteSelection(){pasteSelection.current='';setPasteId('');}
- function fitsPaste(text:string){
-  const limit=8*1024*1024;
-  if(text.length<=limit/3||text.length<=limit&&new TextEncoder().encode(text).length<=limit)return true;
-  setError('Each text draft can hold up to 8 MB. Paste a smaller section.');return false;
+ const maxDraftBytes=64*1024*1024;
+ function fitsPaste(bytes:number){
+  if(bytes<=maxDraftBytes)return true;
+  setError('Each text draft can hold up to 64 MiB. Paste a smaller section.');return false;
  }
  function addPaste(text=''){
-  if(!fitsPaste(text))return;
+  const bytes=text.length>maxDraftBytes?text.length:new Blob([text]).size;
+  if(!fitsPaste(bytes))return;
   if(docsRef.current.length+pasteDrafts.length+html.documents.length>=maxFiles){setError('Close a file before adding another draft.');return;}
   const number=++pasteSequence.current,id=crypto.randomUUID();
-  const draft:PasteDraft={id,name:number===1?'Pasted text':'Pasted text '+number,text,savedText:'',format:'markdown',preview:!!text};
-  setPasteDrafts(items=>[...items,draft]);selectPaste(id);
+  const draft:PasteDraft={id,name:number===1?'Pasted text':'Pasted text '+number,text,bytes,savedText:'',format:'markdown',preview:!!text};
+  setPasteDrafts(items=>[...items,draft]);selectPaste(id,true);
  }
- function updatePaste(id:string,patch:Partial<PasteDraft>){if(patch.text!==undefined&&!fitsPaste(patch.text))return;setPasteDrafts(items=>items.map(item=>item.id===id?{...item,...patch}:item));}
+ function updatePaste(id:string,patch:Partial<PasteDraft>,delta?:TextChangeDelta){
+  if(patch.text!==undefined){
+   const draft=pasteDrafts.find(item=>item.id===id);
+   if(!draft||!fitsPaste(patch.text.length))return false;
+   const bytes=delta?draft.bytes-new Blob([delta.previous]).size+new Blob([delta.replacement]).size:new Blob([patch.text]).size;
+   if(!fitsPaste(bytes))return false;
+   patch={...patch,bytes};
+  }
+  setPasteDrafts(items=>items.map(item=>item.id===id?{...item,...patch}:item));
+  return true;
+ }
  async function savePaste(draft:PasteDraft){
   if(pasteSavingRef.current)return false;
   pasteSavingRef.current=true;setPasteSaving(true);
   try{
-   const result=await api<{saved:boolean}>('/text-drafts/save',{name:pasteFilename(draft),text:draft.text});
+   const result=await savePasteText(pasteFilename(draft),draft.text);
    if(result.saved){updatePaste(draft.id,{savedText:draft.text});setStatus('Saved '+draft.name);}
    return result.saved;
   }catch(error){setError((error as Error).message);return false;}
   finally{pasteSavingRef.current=false;setPasteSaving(false);}
  }
  function removePaste(id:string){
+  textPositions.current.delete(id);
   setPasteDrafts(items=>items.filter(item=>item.id!==id));
   if(pasteSelection.current===id){const next=pasteDrafts.find(item=>item.id!==id);if(next)selectPaste(next.id);else clearPasteSelection();}
  }
@@ -107,7 +127,7 @@ export default function App(){
  const settingsButton=useRef<HTMLButtonElement>(null);
  function closeFeedback(){setFeedbackOpen(false);settingsButton.current?.focus({preventScroll:true});}
  const activeRef=useRef(active?.id);activeRef.current=active?.id;
- const [sourceDrafts,setSourceDrafts]=useState<Record<string,SourceDraft>>({}),[preparingId,setPreparingId]=useState(''),[prepareDecision,setPrepareDecision]=useState<{doc:Doc;draft?:SourceDraft}|null>(null),[sourceViewRequest,setSourceViewRequest]=useState<{id:string;token:number}>();
+ const [sourceDrafts,setSourceDrafts]=useState<Record<string,SourceDraft>>({}),[preparingId,setPreparingId]=useState(''),[prepareDecision,setPrepareDecision]=useState<{doc:Doc;draft?:SourceDraft}|null>(null);
  const prepareRef=useRef<(doc:Doc,draft?:SourceDraft)=>void>(()=>{}),sourceDraftsRef=useRef(sourceDrafts);sourceDraftsRef.current=sourceDrafts;
  const [textDefaults,setTextDefaults]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem('pdfstudio.textDefaults')||'{}');}catch{return {};}});
  const [preferences,setPreferences]=useState(defaultConfirmations),[settingsOpen,setSettingsOpen]=useState(false),[preferenceSaving,setPreferenceSaving]=useState(false),[rememberQuit,setRememberQuit]=useState(false),[rememberClose,setRememberClose]=useState(false),[rememberRefresh,setRememberRefresh]=useState(false),[quitPending,setQuitPending]=useState(false),[exitInProgress,setExitInProgress]=useState(false);
@@ -239,7 +259,7 @@ export default function App(){
     details:[...state.errors.map(item=>item.name+': '+item.error),...notes].join('\n')||undefined,
     action:opened.length===1&&opened[0].pages.length&&opened[0].kind!=='pdf'?{label:opened[0].kind==='image'?'Save image as PNG…':'Save as PDF…',onClick:()=>opened[0].kind==='image'?saveImage({id:opened[0].id}):saveDocument(opened[0])}:undefined});
    const textFiles=opened.filter(doc=>doc.sourceKind==='text');
-   if(textFiles.length)notify({tone:'info',duration:6000,title:textFiles.length===1?'Opened as text':`${textFiles.length} files opened as text`,message:textFiles.length===1?textFiles[0].name:undefined,details:textFiles.length>1?textFiles.map(doc=>doc.name).join('\n'):undefined,action:{label:'Change view',onClick:()=>{selectDocument(textFiles[0]);setMode('Read');setSourceViewRequest({id:textFiles[0].id,token:Date.now()});}}});
+   if(textFiles.length)notify({tone:'info',duration:6000,title:textFiles.length===1?'Opened as text':`${textFiles.length} files opened as text`,message:textFiles.length===1?textFiles[0].name:undefined,details:textFiles.length>1?textFiles.map(doc=>doc.name).join('\n'):undefined,action:{label:'Read file',onClick:()=>{selectDocument(textFiles[0]);setMode('Read');}}});
    return opened;
   }catch(e){
    // Never re-upload blindly after losing a progress response: the job may have succeeded.
@@ -317,6 +337,15 @@ export default function App(){
 
  function undo(redo=false){if(!active)return;setSelected(null);setSelectedId('');setHistories(prev=>{const h=prev[active.id]||emptyHistory();if(redo){if(!h.future.length)return prev;return {...prev,[active.id]:{past:[...h.past,h.present],present:h.future[0],future:h.future.slice(1)}};}if(!h.past.length)return prev;return {...prev,[active.id]:{past:h.past.slice(0,-1),present:h.past[h.past.length-1],future:[h.present,...h.future]}};});setVersion(v=>v+1);}
  useEffect(()=>{const handler=(e:KeyboardEvent)=>{const target=e.target as HTMLElement;if(document.querySelector('dialog[open]')||target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))return;if(editing&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();void chooseFiles();}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[active?.id,editing]);
+ useEffect(()=>{
+  function newDraft(event:KeyboardEvent){
+   if((event.ctrlKey||event.metaKey)&&!event.altKey&&!event.shiftKey&&event.key.toLowerCase()==='n'&&!event.repeat&&connected&&!stopped&&!document.querySelector('dialog[open]')){
+    event.preventDefault();addPaste();
+   }
+  }
+  window.addEventListener('keydown',newDraft);
+  return()=>window.removeEventListener('keydown',newDraft);
+ });
  function openNewWindow(doc:Doc,drag=false){
   if(sourceDraftsRef.current[doc.id]){setError('Update the PDF preview before opening pending text changes in another window.');return;}
   void run('Opening new window?',async()=>{
@@ -370,6 +399,7 @@ export default function App(){
   await run('Closing document…',async()=>{
    if(remember)await updatePreferences({confirmCloseDocument:false});
    await api('/documents/'+doc.id,undefined,'DELETE');
+   textPositions.current.delete(doc.id);
    docsRef.current=docsRef.current.filter(item=>item.id!==doc.id);setDocs(docsRef.current);
    setCards(items=>items.filter(card=>card.id!==doc.id));
    setHistories(items=>{const copy={...items};delete copy[doc.id];return copy;});
@@ -408,6 +438,9 @@ export default function App(){
  const cancelAction=saving?null:busy?sourceCancel:importProgress?importCancel:null;
  const selectHtmlDocument=(id:string)=>{clearPasteSelection();selectionRevision.current++;htmlCommand('select',id);};
  const selectDocument=(doc:Doc)=>{clearPasteSelection();selectionRevision.current++;if(nativeSelection.current)htmlCommand('hide');setActiveId(doc.id);setPage(1);setSelected(null);setSelectedId('');};
+ const textFiles=docs.filter(doc=>doc.sourceKind==='text'||doc.sourceKind==='markdown');
+ const textTabId=mode==='Read'&&!activeHtml?(currentPaste?.id||textFiles.find(doc=>doc.id===active?.id)?.id):undefined;
+ function selectTextTab(id:string){const doc=textFiles.find(item=>item.id===id);if(doc)selectDocument(doc);else selectPaste(id);}
  return <div className={'studio'+(readerFocus?' reading-focus':'')+(feedbackOpen?' feedback-open':'')} onDragEnter={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();dragCount.current++;setDragging(true);}}} onDragLeave={e=>{if(e.dataTransfer.types.includes('Files')){dragCount.current=Math.max(0,dragCount.current-1);if(!dragCount.current)setDragging(false);}}} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();dragCount.current=0;setDragging(false);dropFiles(Array.from(e.dataTransfer.files));}}}>
  <header className="app-header" inert={readerFocus}><div className="brand"><BrandLogo className="brand-mark"/><div><h1>PDF Studio</h1></div></div><div className="header-actions">{lastArtifact&&<button disabled={saving} onClick={()=>void requestSave(lastArtifact)}><Download size={16}/>Save last result…</button>}<button ref={settingsButton} className="icon ghost" aria-label="Settings" disabled={!connected} onClick={()=>setSettingsOpen(true)}><Settings size={18} aria-hidden="true"/></button><button disabled={!connected} onClick={()=>addPaste()}>Paste text</button><button className="primary" disabled={!connected} onClick={()=>void chooseFiles()}><Plus size={17}/>Add files</button></div></header>
  <nav inert={readerFocus} className="main-nav" aria-label="PDF workflows">{modes.map(item=><button key={item.name} aria-current={mode===item.name?'page':undefined} disabled={item.name==='Edit / Fill'&&(!!activeHtml||!active?.pages.length||preparingId===active.id||!!sourceDrafts[active.id])} onClick={()=>switchMode(item.name)}><item.icon size={17}/>{item.name}</button>)}</nav>
@@ -416,8 +449,8 @@ export default function App(){
   {asText&&<div className="text-fallback-options"><label>Text encoding<select aria-label={'Text encoding for '+row.file.name} value={row.encoding||'cp1252'} onChange={e=>setImportRows(items=>items.map(item=>item.key===row.key?{...item,encoding:e.target.value}:item))}><option value="cp1252">Western text</option><option value="cp874">Thai (Windows)</option><option value="utf-8">UTF-8</option><option value="utf-16">UTF-16</option></select></label><label className="check"><input type="checkbox" checked={!!row.remember} onChange={e=>setImportRows(items=>items.map(item=>item.key===row.key?{...item,remember:e.target.checked}:item))}/>Remember this extension</label></div>}
   {failed&&<div className="pending-file-actions">{!row.error?.startsWith('Status unavailable')&&<button className="link" disabled={!!importProgress} onClick={()=>locked?setPasswordRetry(row):retryImport(row)}>{asText?'Open as text':locked?'Enter password':'Retry'}</button>}<button className="icon ghost" aria-label={'Dismiss '+row.file.name} onClick={()=>removeImportRow(row.key)}><X size={14} aria-hidden="true"/></button></div>}
  </div>;})}</div></aside>
- <main className="workspace" aria-label={mode+' workspace'}><Suspense fallback={<div className="empty" role="status">Loading workspace...</div>}>{activeHtml&&mode==='Read'?<HtmlWorkspacePane doc={activeHtml} hidden={!!(settingsOpen||quitting||preview||passwordRetry||prepareDecision||closeDoc||pasteClose||dragging||stopped)}/>:currentPaste&&mode==='Read'?<PasteReader key={currentPaste.id} draft={currentPaste} onChange={patch=>updatePaste(currentPaste.id,patch)} onSave={()=>void savePaste(currentPaste)} saving={pasteSaving}/>:mode==='Tools'?<Tools doc={active} docs={docs.map(doc=>({...doc,draftPending:!!sourceDrafts[doc.id]}))} onPrepare={doc=>prepareDocument(doc,sourceDrafts[doc.id])} onRead={doc=>{selectDocument(doc);setMode('Read');}} onImport={files=>importFiles(files)} onSave={saveResult} run={run}/>:!active?<Empty title="Open your documents"><p>Drop PDFs, images, Office documents, HTML, Markdown or text files here.</p><p>Use <strong>Add files</strong> at the top right, or press <strong>Ctrl+V</strong> to paste text or an image.</p><p className="muted">Your files are processed on this device.</p></Empty>:mode==='Read'?(active.sourceKind?<SourceReader key={active.id} doc={active} onSavePdf={()=>saveDocument(active)} saveDisabled={saving||preparingId===active.id||!!sourceDrafts[active.id]} draft={sourceDrafts[active.id]} onDraft={draft=>changeSourceDraft(active.id,draft)} onPrepare={draft=>prepareDocument(active,draft)} preparing={preparingId===active.id} onError={setError} onFocusChange={setReaderFocus} requestedView={sourceViewRequest}/>:<Reader key={active.id} doc={active} onSavePdf={()=>saveDocument(active)} saveDisabled={saving} onSaveImage={()=>saveImage({id:active.id})} focusAvailable onFocusChange={setReaderFocus}/>):mode==='Organize'?<Organize docs={docs.map(doc=>({...doc,draftPending:!!sourceDrafts[doc.id]}))} preparingId={preparingId} onPrepare={doc=>prepareDocument(doc,sourceDrafts[doc.id])} onRead={doc=>{selectDocument(doc);setMode('Read');}} cards={cards} setCards={setCards} active={active} onSave={saveResult} run={run}/>:<div className="editing-workspace"><div className="editing-toolbar"><div className="page-nav"><button className="icon" disabled={page<=1} aria-label="Previous editor page" onClick={()=>{setPage(n=>n-1);setSelected(null);setSelectedId('');}}><ChevronLeft size={17}/></button><label>Page <input type="number" min={1} max={active.pages.length} value={page} onChange={e=>{setPage(Math.min(active.pages.length,Math.max(1,+e.target.value||1)));setSelected(null);}}/> / {active.pages.length}</label><button className="icon" aria-label="Next editor page" disabled={page>=active.pages.length} onClick={()=>{setPage(n=>n+1);setSelected(null);setSelectedId('');}}><ChevronRight size={17}/></button></div><div className="actions"><button className="icon" aria-label="Undo edit" disabled={!history.past.length} onClick={()=>undo()}><Undo2 size={17}/></button><button className="icon" aria-label="Redo edit" disabled={!history.future.length} onClick={()=>undo(true)}><Redo2 size={17}/></button><button onClick={()=>exportEdits(true)}><Eye size={16}/>Preview</button>{mode!=='Templates'&&<button className="primary" onClick={()=>exportEdits(false)}><Download size={16}/>Save a copy</button>}</div></div><div className="mode-grid editor-mode"><section className="editor-panel"><Editor key={`${active.id}-${page}-${version}`} ref={editor} doc={active} page={page} objects={objects} tool={tool} defaults={defaults} selectedId={selectedId} onChange={sceneChange} onSelect={setSelected} onTool={chooseEditorTool} onColor={color=>{setDefaults(d=>({...d,color}));editor.current?.update({color});}} onError={setError} onPasteImage={()=>void pasteClipboardImage()} onSaveImage={(assetId,name)=>saveImage({assetId,name})} template={mode==='Templates'}/></section><aside className="inspector">{mode==='Templates'&&<><TemplateControls doc={active} objects={objects} profiles={profiles} profile={profileMeta[active.id]||{name:active.name.replace(/\.pdf$/i,'')+' profile',objects}} onProfile={profile=>setProfileMeta(p=>({...p,[active.id]:profile}))} onLoad={loadProfile} onRefresh={refreshProfiles} onData={setData} data={data} run={run} onSave={saveResult}/><hr/></>}<Inspector selected={selected} defaults={defaults} onDefaults={patch=>setDefaults(v=>({...v,...patch}))} onUpdate={patch=>editor.current?.update(patch)} template={mode==='Templates'} columns={data?.columns} tool={tool}/>{objects.length>0&&<><hr/><h3>Objects · {objects.length}</h3><div className="object-list">{objects.map(o=><button key={o.id} className={selected?.id===o.id?'selected':''} onClick={()=>{setPage(o.page);setSelectedId(o.id);}}><span>{o.name}</span><small>p{o.page} · {o.scope==='range'?o.range:o.scope}</small></button>)}</div></>}</aside></div></div>}</Suspense></main><FeedbackPanel open={feedbackOpen&&!readerFocus} config={feedbackConfig} onClose={closeFeedback} onConfigure={()=>setSettingsOpen(true)}/></div>
- <footer className="app-footer" inert={readerFocus}><span>{saving?'Choose a destination in Save As…':busy||importProgress?.title||status}</span><span className="app-version" title="PDF Studio version">PDF Studio{appVersion&&` · v${appVersion}`}</span></footer>
+ <main className={'workspace'+(textTabId?' text-workspace':'')} aria-label={mode+' workspace'}>{textTabId&&<TextTabs items={[...textFiles,...pasteDrafts]} active={textTabId} onSelect={selectTextTab} onAdd={()=>addPaste()}/>}<TextPanel active={textTabId}><Suspense fallback={<div className="empty" role="status">Loading workspace...</div>}>{activeHtml&&mode==='Read'?<HtmlWorkspacePane doc={activeHtml} hidden={!!(settingsOpen||quitting||preview||passwordRetry||prepareDecision||closeDoc||pasteClose||dragging||stopped)}/>:currentPaste&&mode==='Read'?<PasteReader key={currentPaste.id} draft={currentPaste} positions={positionsFor(currentPaste.id)} autoFocus={focusPaste.current===currentPaste.id} onChange={(patch,delta)=>updatePaste(currentPaste.id,patch,delta)} onSave={()=>void savePaste(currentPaste)} saving={pasteSaving}/>:mode==='Tools'?<Tools doc={active} docs={docs.map(doc=>({...doc,draftPending:!!sourceDrafts[doc.id]}))} onPrepare={doc=>prepareDocument(doc,sourceDrafts[doc.id])} onRead={doc=>{selectDocument(doc);setMode('Read');}} onImport={files=>importFiles(files)} onSave={saveResult} run={run}/>:!active?<Empty title="Open your documents"><p>Drop PDFs, images, Office documents, HTML, Markdown or text files here.</p><p>Use <strong>Add files</strong> at the top right, or press <strong>Ctrl+V</strong> to paste text or an image.</p><p className="muted">Your files are processed on this device.</p></Empty>:mode==='Read'?(active.sourceKind?<SourceReader key={active.id} doc={active} positions={positionsFor(active.id)} onSavePdf={()=>saveDocument(active)} saveDisabled={saving||preparingId===active.id||!!sourceDrafts[active.id]} draft={sourceDrafts[active.id]} onDraft={draft=>changeSourceDraft(active.id,draft)} onPrepare={draft=>prepareDocument(active,draft)} preparing={preparingId===active.id} onError={setError} onFocusChange={setReaderFocus}/>:<Reader key={active.id} doc={active} onSavePdf={()=>saveDocument(active)} saveDisabled={saving} onSaveImage={()=>saveImage({id:active.id})} focusAvailable onFocusChange={setReaderFocus}/>):mode==='Organize'?<Organize docs={docs.map(doc=>({...doc,draftPending:!!sourceDrafts[doc.id]}))} preparingId={preparingId} onPrepare={doc=>prepareDocument(doc,sourceDrafts[doc.id])} onRead={doc=>{selectDocument(doc);setMode('Read');}} cards={cards} setCards={setCards} active={active} onSave={saveResult} run={run}/>:<div className="editing-workspace"><div className="editing-toolbar"><div className="page-nav"><button className="icon" disabled={page<=1} aria-label="Previous editor page" onClick={()=>{setPage(n=>n-1);setSelected(null);setSelectedId('');}}><ChevronLeft size={17}/></button><label>Page <input type="number" min={1} max={active.pages.length} value={page} onChange={e=>{setPage(Math.min(active.pages.length,Math.max(1,+e.target.value||1)));setSelected(null);}}/> / {active.pages.length}</label><button className="icon" aria-label="Next editor page" disabled={page>=active.pages.length} onClick={()=>{setPage(n=>n+1);setSelected(null);setSelectedId('');}}><ChevronRight size={17}/></button></div><div className="actions"><button className="icon" aria-label="Undo edit" disabled={!history.past.length} onClick={()=>undo()}><Undo2 size={17}/></button><button className="icon" aria-label="Redo edit" disabled={!history.future.length} onClick={()=>undo(true)}><Redo2 size={17}/></button><button onClick={()=>exportEdits(true)}><Eye size={16}/>Preview</button>{mode!=='Templates'&&<button className="primary" onClick={()=>exportEdits(false)}><Download size={16}/>Save a copy</button>}</div></div><div className="mode-grid editor-mode"><section className="editor-panel"><Editor key={`${active.id}-${page}-${version}`} ref={editor} doc={active} page={page} objects={objects} tool={tool} defaults={defaults} selectedId={selectedId} onChange={sceneChange} onSelect={setSelected} onTool={chooseEditorTool} onColor={color=>{setDefaults(d=>({...d,color}));editor.current?.update({color});}} onError={setError} onPasteImage={()=>void pasteClipboardImage()} onSaveImage={(assetId,name)=>saveImage({assetId,name})} template={mode==='Templates'}/></section><aside className="inspector">{mode==='Templates'&&<><TemplateControls doc={active} objects={objects} profiles={profiles} profile={profileMeta[active.id]||{name:active.name.replace(/\.pdf$/i,'')+' profile',objects}} onProfile={profile=>setProfileMeta(p=>({...p,[active.id]:profile}))} onLoad={loadProfile} onRefresh={refreshProfiles} onData={setData} data={data} run={run} onSave={saveResult}/><hr/></>}<Inspector selected={selected} defaults={defaults} onDefaults={patch=>setDefaults(v=>({...v,...patch}))} onUpdate={patch=>editor.current?.update(patch)} template={mode==='Templates'} columns={data?.columns} tool={tool}/>{objects.length>0&&<><hr/><h3>Objects · {objects.length}</h3><div className="object-list">{objects.map(o=><button key={o.id} className={selected?.id===o.id?'selected':''} onClick={()=>{setPage(o.page);setSelectedId(o.id);}}><span>{o.name}</span><small>p{o.page} · {o.scope==='range'?o.range:o.scope}</small></button>)}</div></>}</aside></div></div>}</Suspense></TextPanel></main><FeedbackPanel open={feedbackOpen&&!readerFocus} config={feedbackConfig} onClose={closeFeedback} onConfigure={()=>setSettingsOpen(true)}/></div>
+ <footer className="app-footer" inert={readerFocus}><span>{saving?'Choose a destination in Save As…':busy||importProgress?.title||status}</span><span id="recent-notification-actions"/><span className="app-version" title="PDF Studio version">PDF Studio{appVersion&&` · v${appVersion}`}</span></footer>
  <input ref={input} type="file" multiple hidden onChange={e=>{void importFiles(Array.from(e.target.files||[]));e.target.value='';}}/><input id="image-input" ref={imageInput} type="file" accept={imageAccept} hidden onChange={e=>{const file=e.target.files?.[0];if(file)void addEditorImages([file],!!(selected?.type==='image'&&!selected.assetId));e.target.value='';}}/>
  {dragging&&<div className="drop-overlay"><Files size={44}/><strong>Drop files to add them</strong><span>PDF, images, Office, HTML, Markdown and readable text</span></div>}
  {stopped&&<div className="stopped-overlay" role="status"><ShieldCheck size={32}/><h2>PDF Studio has stopped</h2><p>You can close this tab. Launch PDF Studio again when you need it.</p></div>}

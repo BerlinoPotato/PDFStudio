@@ -47,7 +47,7 @@ await writeFile(resolve(cache,'reader-pdf-test.mjs'),'export async function pdfL
 await component('ActionMenu',source=>source.replace("import './ActionMenu.css';",''));
 const {BrandLogo}=await component('BrandLogo');
 await component('ui',source=>source.replace("from './BrandLogo'","from './BrandLogo.mjs'"));
-await writeFile(resolve(cache,'api-test.mjs'),`export const api=(...args)=>args.length===1 && args[0].endsWith('/comments') ? Promise.resolve({notes:[],canUndo:false,canRedo:false}) : globalThis.studioApi(...args);export const uploadFiles=(...args)=>globalThis.studioUpload(...args);export function setToken(){}export const nativeSave=(...args)=>globalThis.studioNativeSave?globalThis.studioNativeSave(...args):Promise.resolve({cancelled:true});`);
+await writeFile(resolve(cache,'api-test.mjs'),`export const api=(...args)=>args.length===1 && args[0].endsWith('/comments') ? Promise.resolve({notes:[],canUndo:false,canRedo:false}) : globalThis.studioApi(...args);export const uploadFiles=(...args)=>globalThis.studioUpload(...args);export const savePasteText=(name,text)=>globalThis.studioApi('/text-drafts/save',{name,text});export function setToken(){}export const nativeSave=(...args)=>globalThis.studioNativeSave?globalThis.studioNativeSave(...args):Promise.resolve({cancelled:true});`);
 const commentsHook=await transformWithOxc((await readFile('web/src/useReadComments.ts','utf8')).replace("from './api'","from './api-test.mjs'"),'useReadComments.ts');
 await writeFile(resolve(cache,'useReadComments.mjs'),commentsHook.code);
 await component('ReadComments',source=>source.replace("from './ui'","from './ui.mjs'").replace("from './useReadComments'","from './useReadComments.mjs'").replace("from './clipboard'",`from '${pathToFileURL(resolve('web/src/clipboard.ts')).href}'`).replace("import './ReadComments.css';",''));
@@ -65,7 +65,7 @@ const {Reader}=await component('Reader',source=>source
 
 const {EditorToolbar}=await component('EditorToolbar');
 const {Inspector}=await component('Inspector',source=>source.replace("from './ui'","from './ui.mjs'"));
-const rewriteText=source=>source.replace("from './TextPreview'","from './TextPreview.mjs'").replace("from './textFormats'",`from '${pathToFileURL(resolve('web/src/textFormats.ts')).href}'`);
+const rewriteText=source=>source.replace("from './textWindows'",`from '${pathToFileURL(resolve('web/src/textWindows.ts')).href}'`).replace("from './TextPreview'","from './TextPreview.mjs'").replace("from './textFormats'",`from '${pathToFileURL(resolve('web/src/textFormats.ts')).href}'`);
 await component('TextPreview',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("import './TextPreview.css';",''));
 await component('PasteReader',rewriteText);
 const {SourceReader}=await component('SourceReader',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("from './Reader'","from './Reader.mjs'").replace("from './ui'","from './ui.mjs'"));
@@ -1082,6 +1082,8 @@ test('text drafts and layout changes persist across views and require a fresh PD
   await act(async()=>[...f.container.querySelectorAll('.toast button')].find(button=>button.textContent==='Save as PDF…').click());
   assert.equal(requests.some(request=>request.path==='/export/original'),false,'A retained toast action also checks the current draft');
   await act(async()=>f.button('Tools').click());await act(async()=>f.button('Read').click());
+  assert.equal(f.container.querySelector('[aria-label="Working text copy"]').value,'Edited working copy','The selected editable view is restored');
+  await act(async()=>f.button('Read text').click());
   assert.match(f.container.querySelector('.source-text').textContent,/Edited working copy/);
   await act(async()=>f.container.querySelector('[aria-label="Close draft-text.pdf"]').click());assert.match(f.container.querySelector('dialog[open]').textContent,/Unsaved edits/);
   await act(async()=>f.button('Keep open').click());
@@ -1326,7 +1328,7 @@ test('pasted text retains source across documents, preview, canceled save and qu
    input.dispatchEvent(new window.Event('input',{bubbles:true}));
   });
   await act(async()=>f.button('Preview').click());
-  assert.match(f.container.querySelector('.paste-reader iframe').srcdoc,/<strong>Field guide<\/strong>/);
+  assert.equal(f.container.querySelector('.paste-reader .markdown-section strong').textContent,'Field guide');
   await act(async()=>f.container.querySelector('.source-select').click());
   await act(async()=>f.container.querySelectorAll('.source-select')[1].click());
   await act(async()=>f.button('Source').click());
@@ -1366,7 +1368,7 @@ test('pasting into an empty draft opens preview; subsequent source edits keep no
   assert.equal(f.container.querySelectorAll('.source-select').length,1);
   await act(async()=>paste(f.container.querySelector('.app-header'),'Second'));
   assert.equal(f.container.querySelectorAll('.source-select').length,2);
-  assert.ok(f.container.querySelector('.paste-reader iframe'));
+  assert.ok(f.container.querySelector('.paste-reader .markdown-section'));
  }finally{await f.dispose();}
 });
 
@@ -1391,13 +1393,75 @@ test('Markdown working previews retain their document identity and source text',
   return {html:'<h2>Guide</h2>'};
  });
  try{
-  assert.match(f.container.querySelector('iframe').srcdoc,/Manual/);
+  assert.match(f.container.querySelector('.markdown-section h2').textContent,/Manual/);
   await act(async()=>f.button('Source').click());assert.equal(f.container.querySelector('.source-text').textContent,original);
   await act(async()=>f.button('Edit text').click());
   const input=f.container.querySelector('textarea');
   await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,original.replace('Manual','Guide'));input.dispatchEvent(new window.Event('input',{bubbles:true}));});
   await act(async()=>f.button('Preview').click());
   assert.deepEqual(calls.at(-1),{path:'/text-drafts/markdown',body:{text:original.replace('Manual','Guide'),documentId:doc.id}});
-  assert.match(f.container.querySelector('iframe').srcdoc,/Guide/);
+  assert.match(f.container.querySelector('.markdown-section h2').textContent,/Guide/);
+ }finally{await f.dispose();}
+});
+
+test('text tabs create independent drafts from plus and Ctrl+N and preserve the selected source',async()=>{
+ const doc={...notificationDoc('notes'),name:'notes.txt',kind:'text',sourceKind:'text',pages:[]};
+ const f=await notificationAppFixture([doc],async(path)=>path.endsWith('/source')?{text:'Saved note',kind:'text',encoding:'utf-8',warnings:[],layout:{paper:'A4',orientation:'portrait',fontSize:11,wrap:true}}:{});
+ const tabs=()=>[...f.container.querySelectorAll('[role=tab]')];
+ try{
+  const add=f.container.querySelector('[aria-label="New text draft"]');assert.ok(add);
+  await act(async()=>add.click());
+  let editor=f.container.querySelector('textarea[aria-label="Pasted text source"]');
+  await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(editor,'first draft');editor.dispatchEvent(new window.Event('input',{bubbles:true}));});
+  editor.setSelectionRange(2,6);editor.dispatchEvent(new window.Event('select',{bubbles:true}));
+  const shortcut=new window.KeyboardEvent('keydown',{key:'n',ctrlKey:true,bubbles:true,cancelable:true});await act(async()=>editor.dispatchEvent(shortcut));
+  assert.ok(shortcut.defaultPrevented);assert.equal(tabs().length,3);
+  assert.equal(f.container.querySelector('textarea').value,'');
+  await act(async()=>tabs().find(tab=>tab.textContent==='Pasted text').click());
+  editor=f.container.querySelector('textarea');assert.equal(editor.value,'first draft');
+  assert.equal(editor.selectionStart,2);assert.equal(editor.selectionEnd,6);
+  await act(async()=>tabs()[0].click());assert.equal(f.container.querySelector('.source-select.active'),null);
+  assert.equal(tabs()[0].getAttribute('aria-selected'),'true');
+ }finally{await f.dispose();}
+});
+
+test('ordinary and actionable toasts expire with severity-specific delays and leave retry accessible',async()=>{
+ const container=document.createElement('div');document.body.append(container);const root=createRoot(container);
+ const original=window.setTimeout,timers=[],retried=[];
+ window.setTimeout=(callback,ms,...args)=>{if(ms===6000||ms===12000){timers.push({callback,ms});return original(()=>{},100000);}return original(callback,ms,...args);};
+ const rows=[{id:'ok',tone:'info',title:'Ready'},{id:'retry',tone:'error',title:'Save failed',action:{label:'Retry save',onClick:()=>retried.push(true)}}];
+ function Harness(){const [items,setItems]=React.useState(rows);return React.createElement(Notifications,{notices:items,onDismiss:id=>setItems(all=>all.filter(item=>item.id!==id))});}
+ try{
+  await act(async()=>root.render(React.createElement(Harness)));
+  assert.deepEqual(timers.map(t=>t.ms).sort((a,b)=>a-b),[6000,12000]);
+  await act(async()=>timers.forEach(t=>t.callback()));
+  assert.equal(container.querySelector('.toast'),null);
+  await act(async()=>container.querySelector('button[aria-label="Recent notification actions"]').click());
+  await act(async()=>[...container.querySelectorAll('button')].find(b=>b.textContent==='Retry save').click());
+  assert.deepEqual(retried,[true]);
+ }finally{window.setTimeout=original;await act(async()=>root.unmount());container.remove();}
+});
+
+test('large imported reader pages by Unicode offset, restores view, and avoids fetching full text when reading',async()=>{
+ const doc={...notificationDoc('large-json'),name:'large.json',kind:'text',sourceKind:'text',pages:[]};
+ const size=64*1024*1024,calls=[];
+ const handle=async(path,body)=>{
+   calls.push(path);
+   const u=new URL(path,'http://localhost'),offset=Number(u.searchParams.get('offset')||0),limit=Number(u.searchParams.get('limit')||65536);
+   if(!u.pathname.endsWith('/source'))return {};
+   const text=offset===0?'{"start":123,"value":"'+ 'a'.repeat(limit-22):offset+limit>=size?'a'.repeat(limit-12)+'","tail":9}':'a'.repeat(limit);
+   return {text,paged:true,totalChars:size,offset,nextOffset:offset+limit,html:'',encoding:'utf-8',kind:'text',warnings:[],layout:{paper:'A4',orientation:'portrait',fontSize:11,wrap:true},jsonContext:{inString:offset>0,escaped:false,depth:offset>0?1:0,previous:'"'}};
+ };
+ const f=await notificationAppFixture([doc],handle);
+ try{
+   assert.match(f.container.querySelector('.text-preview pre').textContent,/start/);
+   await act(async()=>f.container.querySelector('[aria-label="Last section"]').click());
+   assert.match(f.container.querySelector('.text-preview pre').textContent,/tail/);
+   await act(async()=>f.button('Source').click());
+   assert.match(f.container.querySelector('.source-text').textContent,/start/);
+   await act(async()=>f.button('Preview').click());
+   assert.match(f.container.querySelector('.text-preview pre').textContent,/tail/);
+   assert.ok(calls.some(path=>path.includes('offset='+ (size-16384))));
+   assert.ok(!calls.some(path=>path.includes('full=1')));
  }finally{await f.dispose();}
 });

@@ -9,7 +9,7 @@ from pathlib import Path
 from . import utilities
 from .storage import import_display_name
 from .images import IMAGE_EXTENSIONS
-from .source_formats import OFFICE_EXTENSIONS, BINARY_EXTENSIONS, MAX_TEXT_BYTES, AUTO_PDF_BYTES, read_source, TextConfirmationRequired
+from .source_formats import OFFICE_EXTENSIONS, BINARY_EXTENSIONS, MAX_TEXT_BYTES, read_source, TextConfirmationRequired
 from .processes import ConversionCancelled, check_cancelled
 
 class ImportJobs:
@@ -99,28 +99,18 @@ class ImportJobs:
                     self._file_update(state, index, phase="converting" if office else "opening")
                     # Office conversion runs separately; do not hold the MuPDF lock.
                     output = utilities.office_to_pdf(path, folder / ("converted-" + str(index)), cancel=cancel) if office else None
-                    source, pdf_bytes = None, None
+                    source = None
                     if not office and path.suffix.lower() not in IMAGE_EXTENSIONS | {".pdf"}:
                         if path.suffix.lower() in BINARY_EXTENSIONS:
                             raise ValueError("This file type is not supported. Other files in the batch can still open.")
                         with path.open("rb") as stream:
                             header = stream.read(8)
                         if not header.startswith(b"%PDF-") and path.stat().st_size > MAX_TEXT_BYTES:
-                            raise ValueError("Use a text file below 8 MB. Split larger logs into smaller files first.")
+                            raise ValueError("Use a text file of 64 MiB or less. Split larger logs into smaller files first.")
                         raw = path.read_bytes()
                         if not raw.startswith(b"%PDF-"):
                             preferred = text_defaults.get(path.suffix.lower(), "")
                             source = read_source(raw, name, force=force_text or bool(preferred), encoding=encoding or preferred, assets=assets)
-                            if source.kind != "html" and len(raw) <= AUTO_PDF_BYTES:
-                                from .source_worker import render_pdf
-                                self._update(state, phase="converting")
-                                self._file_update(state, index, phase="converting")
-                                try:
-                                    pdf_bytes = render_pdf(source.html, source.layout, cancel=cancel)
-                                except ValueError as error:
-                                    source.warnings.append(str(error) + " The text is available to read.")
-                            elif source.kind != "html":
-                                source.warnings.append("This larger text file is ready to read. Choose Prepare PDF when you need page previews or PDF export.")
                     if office:
                         self._update(state, phase="opening")
                         self._file_update(state, index, phase="opening")
@@ -129,7 +119,7 @@ class ImportJobs:
                         self.workspace.reserved_imports -= 1
                         pending -= 1
                         reserved = False
-                        doc = self.workspace.import_source(raw, name, source, pdf_bytes) if source else self.workspace.import_pdf(output, Path(name).stem + ".pdf", "office") if office else self.workspace.import_pdf(path, name, password=password, reference=True) if path.suffix.lower() == '.pdf' and not path.is_relative_to(folder) else self.workspace.import_bytes(path.read_bytes(), name, password)
+                        doc = self.workspace.import_source(raw, name, source) if source else self.workspace.import_pdf(output, Path(name).stem + ".pdf", "office") if office else self.workspace.import_pdf(path, name, password=password, reference=True) if path.suffix.lower() == '.pdf' and not path.is_relative_to(folder) else self.workspace.import_bytes(path.read_bytes(), name, password)
                         public = doc.public()
                     with self.lock:
                         state["documents"].append(public)

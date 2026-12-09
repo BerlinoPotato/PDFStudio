@@ -9,6 +9,7 @@ import uuid
 from . import pdf_backend as fitz
 
 from .source_formats import MAX_TEXT_BYTES, formatted_html, layout_options
+from .source_pages import PAGE_THRESHOLD
 from .source_worker import render_pdf
 from .processes import ConversionCancelled, check_cancelled
 
@@ -28,7 +29,7 @@ class SourceJobs:
             if not document.source:
                 raise ValueError("This document already has a fixed PDF layout.")
             if content is not None and (not isinstance(content, str) or len(content.encode("utf-8")) > MAX_TEXT_BYTES):
-                raise ValueError("Use a text draft below 8 MB.")
+                raise ValueError("Use a text draft of 64 MiB or less.")
             from .read_comments import get_comments
             if document.pages and get_comments(self.workspace, key):
                 raise ValueError("This PDF preview has comments. Save a PDF copy with comments, then open the original source as a new document before changing text or layout.")
@@ -90,7 +91,10 @@ class SourceJobs:
     def _run(self, state, key, revision, source, content, options):
         try:
             value = source.text if content is None else content
-            formatted, notes = (source.html, [note for note in source.warnings if "The text is available to read" not in note and "This larger text file" not in note]) if content is None else formatted_html(value, source.kind, source.assets)
+            if content is None and source.html:
+                formatted, notes = source.html, list(source.warnings)
+            else:
+                formatted, notes = formatted_html(value, source.kind, source.assets)
             pdf_bytes = render_pdf(formatted, options, cancel=state["_cancel"])
             with self.workspace.lock:
                 check_cancelled(state["_cancel"])
@@ -101,7 +105,9 @@ class SourceJobs:
                     pages = [{"number": i + 1, "width": page.rect.width, "height": page.rect.height, "rotation": page.rotation} for i, page in enumerate(pdf)]
                 path = self.workspace.root / (key + "-preview-" + state["id"] + ".pdf")
                 path.write_bytes(pdf_bytes)
-                prepared_source = replace(source, text=value, html=formatted, layout=options, warnings=notes)
+                keep_html = source.kind == "html" or (source.kind == "markdown" and len(value) <= PAGE_THRESHOLD)
+                prepared_source = replace(source, text=value, html=formatted if keep_html else "",
+                                          layout=options, warnings=notes, checkpoints=[])
             with self.lock:
                 if state["_cancel"].is_set():
                     path.unlink(missing_ok=True)
