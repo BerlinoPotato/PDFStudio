@@ -46,10 +46,22 @@ test('native quit waits for the matching confirmation and respects cancellation'
  assert.equal(await approved,true);
  await assert.rejects(confirmHtmlWorkspaceQuit(undefined),/verify/i);
 });
-test('ordinary imports preserve the current selection and a stale activation cannot displace a later selection', async () => {
- const {shouldActivateImportedDocument}=await import('../web/src/htmlWorkspace.ts');
- assert.equal(shouldActivateImportedDocument(false,true,4,4),false);
- assert.equal(shouldActivateImportedDocument(false,false,4,4),true);
- assert.equal(shouldActivateImportedDocument(true,true,4,4),true);
- assert.equal(shouldActivateImportedDocument(true,true,4,5),false);
+test('bulk HTML close checks the matching request and fails closed on missing native status',async()=>{
+ const {htmlCloseBatch}=await import('../web/src/htmlWorkspace.ts');
+ const listeners=new Set(),messages=[];
+ const bridge={addEventListener:(_,fn)=>listeners.add(fn),removeEventListener:(_,fn)=>listeners.delete(fn),postMessage:raw=>messages.push(JSON.parse(raw))};
+ const send=data=>listeners.forEach(fn=>fn({data}));
+ const checking=htmlCloseBatch(bridge,'inspect',['native-1']);
+ const request=messages.at(-1);
+ assert.equal(request.type,'html-workspace-close-all-inspect');
+ send({type:'html-workspace-close-all-result',requestId:'stale',dirty:[],closed:[]});
+ assert.equal(listeners.size,1);
+ const dirty=[{id:'native-1',key:'editor1',name:'edited fragment.html'}];
+ send({type:'html-workspace-close-all-result',requestId:request.requestId,dirty,closed:[]});
+ assert.deepEqual(await checking,{dirty,closed:[]});
+ const committing=htmlCloseBatch(bridge,'commit',['native-1'],['editor1']);
+ assert.deepEqual(messages.at(-1).approved,['editor1']);
+ send({type:'html-workspace-close-all-result',requestId:messages.at(-1).requestId,error:'Edits changed.'});
+ await assert.rejects(committing,/Edits changed/);
+ assert.equal(listeners.size,0);
 });

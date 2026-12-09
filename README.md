@@ -208,10 +208,16 @@ Original source files are preserved, and PDF output is written only through Save
 Native text/HTML use scrolling; PDF previews support the PDF page navigation controls.
 Single-file conversion uses **Save as PDF** in Read and does not require a merge.
 
-On the landing page, the first ready file opens in **Read**. Adding
-files to an existing workspace preserves the active document, workflow, page,
-zoom, scroll position, focus and edits. Each ready file appears as soon as it has
-finished; it can be used while later files continue preparing.
+The newest attachment goes to the top of **Open files** and opens in **Read**
+with keyboard focus on its row. For a batch, the last successfully opened
+attachment in the supplied order is first. Selecting an older item keeps the
+attachment order. The Organize board keeps its own page and file arrangement.
+
+**Close all files** clears the current window's file list, including pasted
+drafts and HTML documents. If there is unsaved work, one prompt identifies the
+affected items. **Keep files open** preserves the whole list so you can save
+them. Confirming discard closes the files and leaves the window ready for a new
+batch. Original files on disk and documents in other windows are preserved.
 
 Routine updates use bottom-right toasts without taking keyboard focus. Success
 messages dismiss after six seconds, pausing while hovered, focused or expanded.

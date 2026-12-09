@@ -4,7 +4,7 @@ import {htmlCommand,workspaceBounds,type HtmlDocument} from './htmlWorkspace';
 
 export function HtmlFileRow({doc,active,onSelect,onNavigate}:{doc:HtmlDocument;active:boolean;onSelect:()=>void;onNavigate:(direction:number)=>void}) {
  return <div className={'source '+(active?'active':'')}>
-  <button className="source-select" aria-pressed={active} onClick={onSelect}
+  <button className="source-select" data-document-id={doc.id} aria-pressed={active} onClick={onSelect}
    onKeyDown={event=>{
     if (event.key==='ArrowUp'||event.key==='ArrowDown') {
      event.preventDefault(); onNavigate(event.key==='ArrowDown'?1:-1);

@@ -267,14 +267,17 @@ def create_app(data_dir: Path | None = None, *, testing=False):
         choose = app.extensions.get('choose_files')
         if not choose:
             return jsonify(native=False, files=[])
-        paths = [Path(value).resolve() for value in (choose() or [])]
+        picked = choose() or []
+        # The native viewer opens HTML itself; retain its positions among ordinary files.
+        order = picked.get("order") if isinstance(picked, dict) else None
+        paths = [Path(value).resolve() for value in (picked["paths"] if isinstance(picked, dict) else picked)]
         allowed = app.extensions.setdefault('selected_paths', {})
         files = []
         for path in paths:
             key = secrets.token_urlsafe(24)
             allowed[key] = path
             files.append(dict(key=key, name=path.name))
-        return jsonify(native=True, files=files)
+        return jsonify(native=True, files=files, order=order)
 
     @app.post("/api/import-paths")
     def import_paths():
@@ -336,6 +339,15 @@ def create_app(data_dir: Path | None = None, *, testing=False):
     def document_availability(key):
         workspace.document(key, working=False)
         return jsonify(ok=True)
+
+    @app.post("/api/documents/close-all")
+    def close_all_documents():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            raise ValueError("Choose the files to close in this window.")
+        if workspace.reserved_imports:
+            abort(409, "Wait for the current import to finish before closing all files.")
+        return jsonify(closed=workspace.close_documents(data.get("ids")))
 
     @app.delete("/api/documents/<key>")
     def document_close(key):

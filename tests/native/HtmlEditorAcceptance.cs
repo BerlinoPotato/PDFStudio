@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -75,6 +75,7 @@ class HtmlEditorAcceptance
         var copy=plan.GetType().GetMethod("CopyTo",Instance).Invoke(plan,new object[]{dest,CancellationToken.None});
         var form=(Form)Activator.CreateInstance(assembly.GetType("HtmlProjectEditor"),Instance,null,new[]{copy},null);
         var web=(WebView2)form.GetType().GetField("web",Instance).GetValue(form);
+        if(args.Length>2 && args[2]=="bulk-close") return HtmlCloseAllAcceptance.Run(assembly,form,web,entry,Path.Combine(dest,Path.GetFileName(entry)));
         int result=1;
         form.Shown+=async delegate {
           try {

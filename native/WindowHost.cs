@@ -235,11 +235,17 @@ internal static class WindowHost
                         dialog.Filter = "All files|*.*|Supported documents|*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.bmp;*.gif;*.doc;*.docx;*.ppt;*.pptx;*.txt;*.md;*.html;*.htm;*.markdown;*.text;*.env;*.vtt;*.csv;*.xml;*.json;*.sql";
                         var selected = dialog.ShowDialog(form) == DialogResult.OK ? dialog.FileNames : new string[0];
                         var other = new List<string>();
+                        var order = new List<object>();
                         foreach (var file in selected) {
-                            if (IsHtml(file)) HtmlViewer.Open(file, form);
-                            else other.Add(file);
+                            if (IsHtml(file)) {
+                                HtmlViewer.Open(file, form);
+                                order.Add(new { html = HtmlWorkspace.Find(form).IdForPath(file) });
+                            } else {
+                                order.Add(new { file = other.Count });
+                                other.Add(file);
+                            }
                         }
-                        result = other.ToArray();
+                        result = new { paths = other.ToArray(), order = order.ToArray() };
                     }
                 } else if (action == "choose-save") {
                     using (var dialog = new SaveFileDialog()) {
@@ -416,10 +422,19 @@ internal static class WindowHost
                                         }));
                                 }
                             } else await workspace.Command(data);
-                        } else if (message == "pdfstudio:html-drop") {
-                            foreach (CoreWebView2File dropped in args.AdditionalObjects.OfType<CoreWebView2File>()) {
-                                if (IsHtml(dropped.Path))
+                        } else if (message == "pdfstudio:html-drop" || message.StartsWith("pdfstudio:html-drop:", StringComparison.Ordinal)) {
+                            var ids = new List<string>();
+                            try {
+                                foreach (CoreWebView2File dropped in args.AdditionalObjects.OfType<CoreWebView2File>()) {
+                                    if (!IsHtml(dropped.Path)) { ids.Add(null); continue; }
                                     HtmlViewer.Open(dropped.Path, this);
+                                    ids.Add(workspace.IdForPath(dropped.Path));
+                                }
+                            } finally {
+                                if (message.Length > "pdfstudio:html-drop".Length && IsStudioPage(Browser.CoreWebView2.Source))
+                                    Browser.CoreWebView2.PostWebMessageAsJson(Json.Serialize(new {
+                                        type="html-workspace-drop-result", requestId=message.Substring("pdfstudio:html-drop:".Length), ids=ids.ToArray()
+                                    }));
                             }
                         } else if (message == "pdfstudio:first-page") Event(Id, "first-page");
                         else if (message == "pdfstudio:resumed-frame") Event(Id, "resumed-frame");

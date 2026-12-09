@@ -65,6 +65,20 @@ internal sealed class HtmlViewer : Form
         Shown += (s,e) => StartViewer();
     }
 
+    bool shuttingDown;
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        shuttingDown = true;
+        base.OnFormClosed(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) shuttingDown = true;
+        base.Dispose(disposing);
+    }
+
     internal void SetPresentation(bool value)
     {
         bar.Visible = !value;
@@ -206,7 +220,7 @@ internal sealed class HtmlViewer : Form
             await InstallInputControls(core);
             if (!IsDisposed) core.Navigate(files.Entry.AbsoluteUri);
         } catch (Exception error) {
-            if (!IsDisposed) { MessageBox.Show(this,error.Message,"Interactive HTML could not start"); Close(); }
+            if (!shuttingDown && !Disposing && !IsDisposed) { MessageBox.Show(this,error.Message,"Interactive HTML could not start"); Close(); }
         }
     }
 

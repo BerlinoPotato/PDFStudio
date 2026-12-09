@@ -98,16 +98,22 @@ def test_missing_source_and_upload_have_actionable_errors_and_can_close(tmp_path
         workspace.close()
 
 
-def test_native_picker_import_uses_selected_original_and_rejects_unknown_keys(tmp_path):
+@pytest.mark.parametrize("mixed", [False, True])
+def test_native_picker_import_uses_selected_original_and_rejects_unknown_keys(tmp_path, mixed):
     source = tmp_path / "original.pdf"
     raw = make_pdf(source)
     app = create_app(tmp_path / "settings", testing=True)
-    app.extensions["choose_files"] = lambda: [str(source)]
+    order = [{"html": "native-item-1"}, {"file": 0}]
+    app.extensions["choose_files"] = lambda: {"paths": [str(source)], "order": order} if mixed else [str(source)]
     client = app.test_client()
     headers = {"X-Studio-Token": app.config["STUDIO_TOKEN"]}
     try:
         selected = client.post("/api/choose-files", headers=headers, json={}).json
         assert selected["native"]
+        assert selected.get("order") == (order if mixed else None)
+        assert selected["files"][0]["name"] == source.name
+        assert str(source.parent) not in str(selected["files"][0]["key"])
+        assert set(selected["files"][0]) == {"key", "name"}
         response = client.post("/api/import-paths", headers=headers,
                                json={"keys": [selected["files"][0]["key"]]})
         assert response.status_code == 200

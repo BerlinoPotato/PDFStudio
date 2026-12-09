@@ -6,9 +6,12 @@ export interface HtmlBridge {
  removeEventListener:(type:'message',listener:(event:MessageEvent)=>void)=>void;
 }
 
-export function connectHtmlWorkspace(bridge:HtmlBridge, receive:(state:HtmlState)=>void) {
+export function connectHtmlWorkspace(bridge:HtmlBridge, receive:(state:HtmlState)=>void, dropped?:(id:string,ids:(string|null)[])=>void) {
  const listener = (event:MessageEvent) => {
   const data = event.data;
+  if(data?.type==='html-workspace-drop-result'&&typeof data.requestId==='string'&&Array.isArray(data.ids)){
+   dropped?.(data.requestId,data.ids);return;
+  }
   if (data?.type === 'html-workspace-state' && Array.isArray(data.documents)) {
    receive({documents:data.documents,activeId:data.activeId ?? null});
   }
@@ -51,6 +54,28 @@ export async function confirmHtmlWorkspaceQuit(bridge:HtmlBridge|undefined):Prom
  });
 }
 
-export function shouldActivateImportedDocument(explicit:boolean,hasSelection:boolean,startedAt:number,currentSelection:number) {
- return startedAt===currentSelection && (explicit || !hasSelection);
+export type HtmlUnsaved={id:string;key:string;name:string};
+export type HtmlCloseResult={dirty:HtmlUnsaved[];closed:string[]};
+
+export function htmlCloseBatch(bridge:HtmlBridge|undefined,action:'inspect'|'commit',ids:string[],approved:string[]=[]):Promise<HtmlCloseResult>{
+ const failure='Could not verify the HTML workspace. Its files may still be open.';
+ if(!bridge?.postMessage)return Promise.reject(Error(failure));
+ const requestId=crypto.randomUUID();
+ return new Promise((resolve,reject)=>{
+  const finish=()=>{clearTimeout(timer);bridge.removeEventListener('message',receive);};
+  const receive=(event:MessageEvent)=>{
+   const data=event.data;
+   if(data?.type!=='html-workspace-close-all-result'||data.requestId!==requestId)return;
+   finish();
+   if(data.error){reject(Error(String(data.error)));return;}
+   if(!Array.isArray(data.dirty)||!Array.isArray(data.closed)||
+      !data.dirty.every((item:HtmlUnsaved)=>item&&ids.includes(item.id)&&typeof item.key==='string'&&typeof item.name==='string')||
+      !data.closed.every((id:string)=>ids.includes(id))){reject(Error(failure));return;}
+   resolve({dirty:data.dirty,closed:data.closed});
+  };
+  const timer=setTimeout(()=>{finish();reject(Error(failure));},20000);
+  bridge.addEventListener('message',receive);
+  try{bridge.postMessage(JSON.stringify({type:'html-workspace-close-all-'+action,requestId,ids,approved}));}
+  catch{finish();reject(Error(failure));}
+ });
 }

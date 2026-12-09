@@ -95,6 +95,12 @@ internal sealed class HtmlWorkspace : Panel
         Select(document);
     }
 
+    internal string IdForPath(string path)
+    {
+        var document = documents.FirstOrDefault(d => String.Equals(d.Path,Path.GetFullPath(path),StringComparison.OrdinalIgnoreCase));
+        return document == null ? null : document.Id;
+    }
+
     internal void Publish()
     {
         publish(new {type="html-workspace-state",activeId=active == null ? null : active.Id,
@@ -150,6 +156,9 @@ internal sealed class HtmlWorkspace : Panel
             case "html-workspace-sync": Publish(); break;
             case "html-workspace-select": if(document != null) Select(document); break;
             case "html-workspace-hide": Select(null); break;
+            case "html-workspace-close-all-inspect":
+            case "html-workspace-close-all-commit":
+                await CloseBatch(data,type.EndsWith("-commit",StringComparison.Ordinal)); break;
             case "html-workspace-close": if(document != null) await CloseDocument(document); break;
             case "html-workspace-present": TogglePresentation(); break;
             case "html-workspace-layout":
@@ -165,6 +174,57 @@ internal sealed class HtmlWorkspace : Panel
                 if(slot.Width <= 0 || slot.Height <= 0) slot=Rectangle.Empty;
                 if (!presenting) RefreshView();
                 break;
+        }
+    }
+
+    async Task CloseBatch(Dictionary<string,object> command, bool commit)
+    {
+        string requestId = Convert.ToString(command["requestId"]);
+        var dirty = new List<object>();
+        var closed = new List<string>();
+        string failure = null;
+        bool ownsLock = false;
+        var frozen = new List<Form>();
+        try {
+            if (closing) throw new InvalidOperationException("Wait for the current HTML operation to finish.");
+            closing = ownsLock = true;
+            var ids = new HashSet<string>(((System.Collections.IEnumerable)command["ids"]).Cast<object>().Select(Convert.ToString));
+            var approved = new HashSet<string>(((System.Collections.IEnumerable)command["approved"]).Cast<object>().Select(Convert.ToString));
+            var targets = documents.Where(doc=>ids.Contains(doc.Id)).ToArray();
+            foreach (var view in targets.SelectMany(doc=>doc.Views).Where(view=>view.Enabled)) {
+                frozen.Add(view);
+                view.Enabled = false;
+            }
+            foreach (var doc in targets) {
+                foreach (var editor in doc.Views.OfType<HtmlProjectEditor>().ToArray()) {
+                    if (!await editor.HasUnsavedWorkspaceEdit()) continue;
+                    dirty.Add(new { id=doc.Id, key=editor.BatchCloseKey, name=editor.BatchCloseName });
+                    if (commit && !approved.Contains(editor.BatchCloseKey))
+                        throw new InvalidOperationException("HTML edits changed. Review the open files before closing them.");
+                }
+            }
+            if (commit) {
+                // Dispose WebView controls on a fresh WinForms message, after the script callback returns.
+                await Task.Yield();
+                if (active != null && ids.Contains(active.Id)) EndPresentation();
+                foreach (var doc in targets) {
+                    foreach (var view in doc.Views.AsEnumerable().Reverse().ToArray()) {
+                        var editor = view as HtmlProjectEditor;
+                        if (editor != null) editor.CloseAfterConfirmation();
+                        else view.Close();
+                    }
+                    if (documents.Contains(doc)) throw new InvalidOperationException("The HTML file is still open: " + Path.GetFileName(doc.Path));
+                }
+                // A repeat after an acknowledgement was lost also succeeds.
+                closed.AddRange(ids);
+            }
+        } catch (Exception ex) {
+            failure = ex.Message;
+        } finally {
+            foreach (var view in frozen) if (!view.IsDisposed) view.Enabled = true;
+            if (ownsLock) closing = false;
+            Publish();
+            publish(new {type="html-workspace-close-all-result", requestId=requestId, dirty=dirty, closed=closed, error=failure});
         }
     }
 

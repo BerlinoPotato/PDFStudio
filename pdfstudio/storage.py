@@ -132,12 +132,41 @@ class Workspace:
             document.path = destination
 
     def close_document(self, key):
-        document = self.document(key, pdf=False, working=False, check=False)
-        for path in {document.path, document.source_path, document.original_path}:
-            if path and path.is_relative_to(self.root) and not (path == document.original_path and not document.original_owned):
-                path.unlink(missing_ok=True)
-        (self.root / (document.id + '-read-layer.pdf')).unlink(missing_ok=True)
-        del self.documents[key]
+        with self.lock:
+            self.document(key, pdf=False, working=False, check=False)
+            self.close_documents([key])
+
+    def close_documents(self, keys):
+        """Release a window-local snapshot; a repeated request is harmless."""
+        with self.lock:
+            if (not isinstance(keys, list) or len(keys) > MAX_OPEN_DOCUMENTS or
+                    any(not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key) for key in keys)):
+                raise ValueError("Choose valid open files from this window.")
+
+            closing = {key: self.documents[key] for key in keys if key in self.documents}
+            cleanup = set()
+            protected = set()
+            for key, doc in self.documents.items():
+                paths = {doc.path, doc.source_path, doc.original_path}
+                if key in closing:
+                    cleanup.update(paths)
+                    cleanup.add(self.root / (key + "-read-layer.pdf"))
+                else:
+                    protected.update(paths)
+                if doc.original_path and not doc.original_owned:
+                    protected.add(doc.original_path)
+
+            for key in closing:
+                del self.documents[key]
+            for path in cleanup - protected:
+                if path and path.is_relative_to(self.root):
+                    try:
+                        path.unlink(missing_ok=True)
+                    except OSError:
+                        # A webview download can still hold a Windows file handle.
+                        # The session temporary directory owns its later cleanup.
+                        pass
+            return list(closing)
 
     def import_source(self, data, name, source):
         with self.lock:

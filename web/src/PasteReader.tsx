@@ -12,7 +12,7 @@ export function pasteFilename(draft:PasteDraft){return draft.name+'.'+extensions
 
 export function PasteRow({draft,active,onSelect,onClose,onNavigate}:{draft:PasteDraft;active:boolean;onSelect:()=>void;onClose:()=>void;onNavigate:(direction:number)=>void}){
  return <div className={'source '+(active?'active':'')}>
-  <button className="source-select" aria-pressed={active} onClick={onSelect} onKeyDown={event=>{
+  <button className="source-select" data-document-id={draft.id} aria-pressed={active} onClick={onSelect} onKeyDown={event=>{
    if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();onNavigate(event.key==='ArrowDown'?1:-1);}
   }}><Clipboard size={17}/><span>{draft.name}<small>{formatChoices[draft.format]} · {draft.text!==draft.savedText?'Unsaved changes':'Temporary draft'}</small></span></button>
   <button className="icon ghost close-file" aria-label={'Close '+draft.name} onClick={onClose}><X size={14}/></button>

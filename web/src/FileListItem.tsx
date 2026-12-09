@@ -14,7 +14,7 @@ export function FileListItem({doc,active,canOpenWindow,disabled,onSelect,onClose
   return()=>window.removeEventListener('keydown',escape,true);
  },[]);
  return <div className={'source '+(active?'active':'')+(dragging?' dragging-source':'')}>
-  <button ref={button} className="source-select" aria-pressed={active} aria-haspopup="menu" aria-expanded={menu.open} aria-controls={menu.open?menu.id:undefined}
+  <button ref={button} className="source-select" data-document-id={doc.id} aria-pressed={active} aria-haspopup="menu" aria-expanded={menu.open} aria-controls={menu.open?menu.id:undefined}
    title={canOpenWindow?'Up / Down: switch files. Right-click or drag outside to open in a new window.':'Up / Down: switch files. Right-click for file actions.'}
    onClick={event=>{if(suppressClick.current){event.preventDefault();suppressClick.current=false;return;}onSelect();}}
    onContextMenu={menu.context}

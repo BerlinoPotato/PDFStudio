@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -50,6 +50,7 @@ internal sealed class HtmlProjectEditor : Form
         };
         FormClosing+=BeforeClose;
         FormClosed+=delegate {
+            if (visual != null) visual.Dispose();
             web.Dispose();
             // The runtime releases its profile asynchronously.
             Task.Run(async delegate {
@@ -195,6 +196,20 @@ internal sealed class HtmlProjectEditor : Form
                 }
             }
         } catch(Exception ex) { Post(new{type="error",message=ex.Message}); }
+    }
+
+    readonly string batchEditorId = Guid.NewGuid().ToString("N");
+    internal string BatchCloseKey { get { return batchEditorId + ":" + BatchCloseName; } }
+    internal string BatchCloseName { get { return String.IsNullOrEmpty(activePath) ? Path.GetFileName(copy.EntryPath) : activePath.Substring(copy.RootPath.TrimEnd(Path.DirectorySeparatorChar).Length + 1); } }
+
+    internal async Task<bool> HasUnsavedWorkspaceEdit()
+    {
+        if (allowClose || !ready) return false;
+        // Read the editor's live model, including pending fields, without applying them on Cancel.
+        string state = await web.ExecuteScriptAsync("Boolean(dirty())");
+        if (state == "true") return true;
+        if (state == "false") return false;
+        throw new InvalidOperationException("Could not verify changes to " + BatchCloseName + ".");
     }
 
     internal async Task<bool> ConfirmWorkspaceCloseAsync()
