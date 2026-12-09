@@ -8,4 +8,7 @@
 - Run `python scripts/bump_version.py --check` before handoff. Keep the version visible in small text on the landing page and other app views, using the version returned by the backend.
 - Rebuild affected UI and standalone outputs before delivery. Preserve open user sessions when applying updates.
 - Keep document processing on the device and preserve source files.
-- Present designs for approval as self-contained interactive HTML. Lead with the decisions, illustrate the proposed behavior, and put supporting details beneath each key point. Link the HTML review directly in chat.
+- Before implementation, present the plan and design together in one self-contained, offline HTML page. HTML is the only user-facing format for plan and design reviews. Share a direct link in chat and use the same page for revisions and approval.
+- Lead with the decision to approve. Show the proposed interaction visually. When there is an existing workflow, let the reviewer compare Before and After using the same example and call out what changes. For a new feature, demonstrate the proposed flow. Use working controls for the decisions or interactions under review.
+- On that page, include the implementation steps and how each change will be verified. Keep supporting detail expandable. Check the offline page and its controls before sharing. Preserve the project's existing approval, development and testing steps.
+- Use the [interactive review example](docs/superpowers/specs/plan-design-review.html) as a reference for future reviews.

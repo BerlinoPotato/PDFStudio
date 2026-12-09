@@ -1,0 +1,25 @@
+﻿<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan and design review | PDF Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#182e44;font:1rem/1.55 "Segoe UI",sans-serif}main{max-width:52rem;margin:auto;padding:clamp(1rem,5vw,4rem)}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:.5rem 0}h2{font-size:1.3rem}fieldset,details{background:white;border:1px solid #c4d0dc;border-radius:.7rem;padding:1rem 1.3rem;margin:1.3rem 0}legend{font-weight:650}label,summary{cursor:pointer;font-weight:600}label{margin-right:1.2rem}.flow{display:none;gap:.7rem;align-items:center;flex-wrap:wrap;padding:1.3rem 0 .5rem}.step{padding:.6rem .85rem;border:1px solid #acc3d0;border-radius:.4rem;background:#f3f7fa}.new .step{border-color:#74ac9f;background:#ecf7f3}.flow p{flex-basis:100%;margin:.3rem 0}#before:checked~.old,#after:checked~.new{display:flex}li{margin:.6rem 0}
+</style>
+<main><header>PDF Studio &nbsp;/&nbsp; Development workflow</header>
+<h1>Review the plan and design together</h1>
+<p>Before development starts, open one HTML page to try the proposed behavior, inspect the implementation steps, and decide whether to proceed.</p>
+<fieldset><legend>Compare the review workflow</legend>
+<input type="radio" id="before" name="period"><label for="before">Before</label>
+<input type="radio" id="after" name="period" checked><label for="after">After</label>
+<div class="flow old"><span class="step">Design review in HTML</span><span aria-hidden="true">+</span><span class="step">Separate written plan</span><p>For the file-list change, the interactive example and the implementation checks lived in separate documents.</p></div>
+<div class="flow new"><span class="step">Open one HTML page</span><span aria-hidden="true">&rarr;</span><span class="step">Try the change</span><span aria-hidden="true">&rarr;</span><span class="step">Review steps and checks</span><p>The same page shows what changes, how it will be built, and how you can tell it works.</p></div></fieldset>
+<h2>Try an example from the file list</h2><p>You have <b>Order.pdf</b> open and attach <b>Notes.md</b>. Switch views to compare the first row and the selected file.</p>
+<fieldset><legend>Left file list after attaching Notes.md</legend>
+<input type="radio" id="oldfile" name="lane"><label for="oldfile">Before</label>
+<input type="radio" id="newfile" name="lane" checked><label for="newfile">After</label>
+<ol class="oldlist"><li><b>Order.pdf &mdash; selected</b></li><li>Notes.md</li></ol>
+<ol class="newlist"><li><b>Notes.md &mdash; selected and focused</b></li><li>Order.pdf</li></ol></fieldset>
+<details open><summary>Implementation plan and acceptance checks</summary>
+<ol><li><b>Document today's behavior.</b> Reproduce the current flow using the example shown in the comparison.</li>
+<li><b>Build the approved change.</b> For the file-list example, insert the attached file first and focus its row. Verify both display order and keyboard focus.</li>
+<li><b>Check the edge case.</b> Select a different file while an import is running and verify that the selection stays there when it finishes.</li></ol></details>
+</main><style>.oldlist,.newlist{display:none}#oldfile:checked~.oldlist,#newfile:checked~.newlist{display:block}</style></html>
