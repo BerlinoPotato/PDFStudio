@@ -32,9 +32,11 @@
 @media(forced-colors:active){.text-source-editor>pre { display:none; }.text-source-editor>textarea.source-text-editor { color:CanvasText; -webkit-text-fill-color:CanvasText; background:Canvas; }}
 
 
-.markdown-section h1,.markdown-section h2,.markdown-section h3,.markdown-section h4,.markdown-section h5,.markdown-section h6 { color:light-dark(#234f83,#9ec9ff); }
+.markdown-section { --md-heading:#1859a3; --md-strong:#703764; }
+.dark .markdown-section { --md-heading:#9ec9ff; --md-strong:#f1b6de; }
+.markdown-section h1,.markdown-section h2,.markdown-section h3,.markdown-section h4,.markdown-section h5,.markdown-section h6 { color:var(--md-heading); }
 .markdown-section a { color:light-dark(#006270,#79d2df); }
-.markdown-section strong { color:light-dark(#633e82,#d9b4fa); }
+.markdown-section strong { color:var(--md-strong); }
 .markdown-section code { color:light-dark(#823a18,#ffc9a1); }
 .markdown-section blockquote { border-inline-start:3px solid #69989b; padding-inline-start:1em; }
 .formatted-paste .text-section-surface { background:#e9ecef; padding:clamp(.5rem,2vw,1.5rem); }

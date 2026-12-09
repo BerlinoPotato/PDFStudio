@@ -1,5 +1,5 @@
 import {lazy,Suspense,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {BookOpen,Layers,Pencil,Wrench,Plus,Files,X,Sun,Moon,Undo2,Redo2,Eye,Download,ChevronLeft,ChevronRight,AlertCircle,Loader2,LockKeyhole,ShieldCheck,Power,Settings,MessageSquare} from 'lucide-react';
+import {BookOpen,Layers,Pencil,Wrench,Plus,Files,X,Sun,Moon,Undo2,Redo2,Eye,Download,ChevronLeft,ChevronRight,AlertCircle,Loader2,LockKeyhole,ShieldCheck,Power,Settings,MessageSquare,PanelLeftClose,PanelLeftOpen} from 'lucide-react';
 import {api,nativeSave,setToken,uploadFiles,savePasteText} from './api';
 import {Dialog,Empty,Field} from './ui';
 import {BrandLogo} from './BrandLogo';
@@ -60,6 +60,7 @@ export default function App(){
  }
  const sequence=useRef(0),ranks=useRef(new Map<string,AttachmentRank>()),latestAuto=useRef<AttachmentRank>({sequence:-1,index:-1});
  const nativePending=useRef(0),desiredHtml=useRef<string|null>(null),nativeDrops=useRef(new Map<string,{batch:AttachmentBatch;slots:number[]}>());
+ const [filesCollapsed,setFilesCollapsed]=useState(false);
  const [focusRequest,setFocusRequest]=useState<{id:string;selection:number}|null>(null);
  function beginBatch():AttachmentBatch{return {sequence:++sequence.current,selection:selectionRevision.current};}
  function recordAttachment(id:string,batch:AttachmentBatch,index:number){
@@ -71,7 +72,7 @@ export default function App(){
  function focusFile(id:string){setFocusRequest({id,selection:selectionRevision.current});}
  useLayoutEffect(()=>{
   if(!focusRequest)return;
-  if(focusRequest.selection!==selectionRevision.current||document.querySelector('dialog[open]')){setFocusRequest(null);return;}
+  if(filesCollapsed||focusRequest.selection!==selectionRevision.current||document.querySelector('dialog[open]')){setFocusRequest(null);return;}
   const button=Array.from(document.querySelectorAll<HTMLButtonElement>('.source-select[data-document-id]')).find(item=>item.dataset.documentId===focusRequest.id);
   if(button){if(document.activeElement!==button)button.focus({preventScroll:true});button.scrollIntoView?.({block:'nearest'});setFocusRequest(null);}
  });
@@ -631,7 +632,16 @@ export default function App(){
  return <div className={'studio'+(readerFocus?' reading-focus':'')+(feedbackOpen?' feedback-open':'')} onDragEnter={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();dragCount.current++;setDragging(true);}}} onDragLeave={e=>{if(e.dataTransfer.types.includes('Files')){dragCount.current=Math.max(0,dragCount.current-1);if(!dragCount.current)setDragging(false);}}} onDragOver={e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();dragCount.current=0;setDragging(false);dropFiles(Array.from(e.dataTransfer.files));}}}>
  <header className="app-header" inert={readerFocus||bulkPhase!=='idle'}><div className="brand"><BrandLogo className="brand-mark"/><div><h1>PDF Studio</h1></div></div><div className="header-actions">{lastArtifact&&<button disabled={saving} onClick={()=>void requestSave(lastArtifact)}><Download size={16}/>Save last result…</button>}<button ref={settingsButton} className="icon ghost" aria-label="Settings" disabled={!connected} onClick={()=>setSettingsOpen(true)}><Settings size={18} aria-hidden="true"/></button><button disabled={!connected} onClick={()=>addPaste()}>Paste text</button><button className="primary" disabled={!connected} onClick={()=>void chooseFiles()}><Plus size={17}/>Add files</button></div></header>
  <nav inert={readerFocus||bulkPhase!=='idle'} className="main-nav" aria-label="PDF workflows">{modes.map(item=><button key={item.name} aria-current={mode===item.name?'page':undefined} disabled={item.name==='Edit / Fill'&&(!!activeHtml||!active?.pages.length||preparingId===active.id||!!sourceDrafts[active.id])} onClick={()=>switchMode(item.name)}><item.icon size={17}/>{item.name}</button>)}</nav>
- <div className="application-body" inert={bulkPhase!=='idle'}><aside className="sources" aria-label="Open files" inert={readerFocus}><div className="source-lane-heading"><h2>Open files</h2><button className="ghost" aria-label="Close all files" disabled={!connected||bulkPhase!=='idle'||!!busy||!!importProgress||saving||pasteSaving||choosingFiles||commentWriting||!(docs.length+pasteDrafts.length+html.documents.length+importRows.length)} onClick={()=>void requestBulkClose()}>Close all files</button></div><div className="source-list">{lane.map(row=>{
+ <div className="application-body" inert={bulkPhase!=='idle'}><aside className={'sources'+(filesCollapsed?' sources-collapsed':'')} aria-label="Open files" inert={readerFocus}>
+  <div className="source-lane-heading">
+   <button className="icon file-panel-toggle" aria-label={filesCollapsed?'Expand file list':'Collapse file list'}
+     title={filesCollapsed?'Expand file list':'Collapse file list'} aria-expanded={!filesCollapsed} aria-controls="open-file-list"
+     onClick={()=>setFilesCollapsed(value=>!value)}>
+    {filesCollapsed?<PanelLeftOpen size={17} aria-hidden="true"/>:<PanelLeftClose size={17} aria-hidden="true"/>}
+   </button>
+   {!filesCollapsed&&<><h2>Open files</h2><button className="ghost" aria-label="Close all files" disabled={!connected||bulkPhase!=='idle'||!!busy||!!importProgress||saving||pasteSaving||choosingFiles||commentWriting||!(docs.length+pasteDrafts.length+html.documents.length+importRows.length)} onClick={()=>void requestBulkClose()}>Close all files</button></>}
+  </div>
+  <div id="open-file-list" className="source-list" hidden={filesCollapsed}>{lane.map(row=>{
   if(row.type==='document'){const doc=row.doc;return <FileListItem key={doc.id} doc={doc} active={!activeHtml&&active?.id===doc.id} canOpenWindow={newWindow&&!!doc.pages.length} disabled={!!busy||!!importProgress} onSelect={()=>selectDocument(doc)} onClose={()=>requestCloseDocument(doc)} onNewWindow={drag=>openNewWindow(doc,drag)} onSave={()=>saveDocument(doc)} saveDisabled={saving||!doc.pages.length||preparingId===doc.id||!!sourceDrafts[doc.id]} onNavigate={direction=>navigateFile(doc.id,direction)}/>;}
   if(row.type==='html'){const doc=row.doc;return <HtmlFileRow key={doc.id} doc={doc} active={activeHtml?.id===doc.id} onSelect={()=>selectHtmlDocument(doc.id)} onNavigate={direction=>navigateFile(doc.id,direction)}/>;}
   const draft=row.doc;return <PasteRow key={draft.id} draft={draft} active={!activeHtml&&draft.id===pasteId} onSelect={()=>selectPaste(draft.id)} onClose={()=>closePaste(draft)} onNavigate={direction=>navigateFile(draft.id,direction)}/>;

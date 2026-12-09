@@ -277,6 +277,6 @@ def read_source(data, name, *, force=False, encoding="", assets=None):
 
 
 def reader_html(content, *, markdown=False):
-    markdown_colors = "html{color-scheme:light dark}h1,h2,h3,h4,h5,h6{color:light-dark(#234f83,#9ec9ff)}a{color:light-dark(#006270,#79d2df)}strong{color:light-dark(#633e82,#d9b4fa)}code{color:light-dark(#823a18,#ffc9a1)}blockquote{border-inline-start:3px solid #69989b;padding-inline-start:1em}" if markdown else ""
+    markdown_colors = "html{color-scheme:light dark}h1,h2,h3,h4,h5,h6{color:light-dark(#1859a3,#9ec9ff)}a{color:light-dark(#006270,#79d2df)}strong{color:light-dark(#703764,#f1b6de)}code{color:light-dark(#823a18,#ffc9a1)}blockquote{border-inline-start:3px solid #69989b;padding-inline-start:1em}" if markdown else ""
     policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src 'none'"
     return '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + html.escape(policy, quote=True) + '"><style>body{margin:24px;font:16px/1.65 sans-serif;overflow-wrap:anywhere}' + markdown_colors + 'img{max-width:100%;height:auto}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #aaa;padding:6px}pre{white-space:pre-wrap;tab-size:4}</style></head><body>' + content + "</body></html>"

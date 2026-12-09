@@ -240,3 +240,13 @@ def test_rtf_uses_the_office_converter(session, monkeypatch, tmp_path):
     monkeypatch.setattr("pdfstudio.imports.utilities.office_to_pdf", office)
     result = upload(client, headers, "document.rtf", b"{\\rtf1 sample}")
     assert not result["errors"] and called == [".rtf"] and result["documents"][0]["kind"] == "office"
+
+def test_markdown_text_accents():
+    from pdfstudio.source_formats import reader_html
+    from pathlib import Path
+
+    sections = (Path(__file__).resolve().parents[1] / "web/src/TextPreview.css").read_text(encoding="utf-8")
+    for color in ("#1859a3", "#703764"):
+        assert color in reader_html("<h1>Title</h1>", markdown=True)
+        assert color in sections
+        assert color not in reader_html("<h1>Title</h1>")

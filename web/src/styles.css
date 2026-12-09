@@ -120,3 +120,13 @@
 .source-lane-heading h2{font-size:.87rem;margin:0}
 .source-lane-heading .ghost{font-size:.8rem;padding:4px 6px}
 .bulk-unsaved-list{overflow:auto;max-height:40vh;overflow-wrap:anywhere}
+
+.source-lane-heading { flex-wrap:wrap; justify-content:flex-start; padding:4px 0 8px; }
+.source-lane-heading .ghost { margin-inline-start:auto; }
+.source-lane-heading .file-panel-toggle { width:32px; min-height:32px; padding:5px; }
+.sources.sources-collapsed { width:46px; min-width:46px; padding:4px 6px; overflow:visible; }
+.sources-collapsed .source-lane-heading { padding:0; border:0; }
+.source-list[hidden] { display:none; }
+@media(max-width:480px){
+  .sources.sources-collapsed { width:100%; }
+}

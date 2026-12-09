@@ -1,0 +1,38 @@
+﻿<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>File panel and Markdown colors | PDF Studio review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef1f5;color:#182c43;font:16px/1.5 "Segoe UI",sans-serif}main{max-width:1160px;margin:auto;padding:clamp(14px,4vw,48px)}small{color:#42566f}h1{font-size:clamp(26px,4vw,42px);line-height:1.12;margin:12px 0}fieldset{display:flex;flex-wrap:wrap;gap:16px;margin:24px 0 12px;border:0;padding:0}legend,summary{font-weight:650}label,button,summary{cursor:pointer}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #245fd4;outline-offset:2px}
+.frame{display:flex;border:1px solid #abb8ca;background:white;border-radius:8px;overflow:hidden}.lane{width:min(216px,32%);flex:none;background:#e6eaf0;border-right:1px solid #abb8ca;padding:8px}.lane.collapsed{width:46px;padding:4px}.lane header{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:14px}.toggle{width:36px;height:36px;display:inline-grid;place-items:center;border:1px solid #abb8ca;border-radius:6px;background:#fff;color:#203857}.toggle:hover{background:#edf3fc}.toggle[hidden],[hidden]{display:none}.collapsed svg{transform:scaleX(-1)}.file{border:1px solid #a8b5c7;border-radius:8px;padding:10px;margin:10px 0;background:white;font-size:14px;overflow-wrap:anywhere}.file:first-child{background:#dbe3ef;border-color:#29476c}.workspace{min-width:0;flex:1}.tab{border-bottom:1px solid #bec8d5;padding:10px 16px;color:#233e63;background:#f5f7fa;overflow-wrap:anywhere;font-size:14px}.doc{padding:clamp(12px,3vw,32px);color:#17283c;overflow-wrap:anywhere}.doc h2{font-size:clamp(22px,3vw,34px);line-height:1.22;margin:0 0 16px}.doc h2,.doc h3{color:#234f83}.doc strong{color:#633e82}.doc code{color:#823a18}.doc h3{margin:20px 0 8px}.doc p{margin:10px 0}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:8px;border:1px solid #b6c1cd;text-align:left}th{background:#e6eaf0}
+.after .doc h2,.after .doc h3{color:#1859a3}.after .doc strong{color:#703764}details{margin:16px 0;padding:16px;background:white;border-radius:6px}details li{margin:.6em 0}
+</style></head><body><main><small>PDF Studio / Reader design review</small>
+<h1>Approve the file-panel toggle and Markdown colors?</h1>
+<p>Compare the same note with clearer blue headings and plum bold text on white. In After, use the icon beside Open files to widen the reading area, then use it again to bring the files back. Reply in chat to approve or request changes.</p>
+<fieldset><legend>Reader appearance</legend><label><input type="radio" name="period" id="before"> Before</label><label><input type="radio" name="period" id="after" checked> After ? text accents only</label></fieldset>
+<div class="frame after" id="frame"><aside class="lane" id="lane"><header><button class="toggle" id="toggle" aria-controls="files" aria-expanded="true" aria-label="Collapse file list" title="Collapse file list"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M8 4v16m8-12-4 4 4 4"/></svg></button><b id="heading">Open files</b></header>
+<div id="files"><div class="file">self-hosted-openui-design-note.md</div><div class="file">Seating Plan - Final - Xmas26 - PDF - 7.12.26.pdf</div></div></aside>
+<section class="workspace"><div class="tab">self-hosted-openui-design-note.md</div><article class="doc"><h2>Self-hosted OpenUI platform — design note (draft for team review)</h2>
+<p><strong>Status:</strong> Draft for discussion · <strong>Date:</strong> 2026-12-09</p>
+<h3>1. Summary</h3><p>We have a working OpenUI trial app (<code>uicombo</code>): a chat where the AI answers with interactive screens (tables, charts, forms) instead of plain text. Today it depends on <strong>Thesys OpenUI Gateway</strong> for model calls, screen repair, free credits, chat history.</p>
+<h3>2. What we know (verified on the trial app)</h3><table><thead><tr><th>Fact</th><th>Detail</th></tr></thead><tbody><tr><td>UI code is open source</td><td>All <code>@openuidev/*</code> packages used are MIT-licensed.</td></tr><tr><td>Component library</td><td>53 components (layout, text, forms, table, chart, media, SVG shapes)</td></tr></tbody></table></article></section></div>
+<details><summary>Implementation and verification</summary><ol><li>Add a keyboard-operable toggle to the shared Open files panel. Start expanded and remember the choice while switching documents and modes in the current window. Verify pointer, Enter and Space, keyboard focus, focus view, file selection, open tabs and draft continuity.</li>
+<li>Apply the palette to the formatted Markdown frame and sectioned reader. Adjust only heading and bold text colors, with legible variants for light and dark mode. Check both render paths, text contrast and narrow widths. Compare source view, formatted paste and PDF output to their baselines.</li>
+<li>Reconcile the active delivery baseline before selecting a fresh version. Rebuild the affected UI and standalone package, verify the backend version and smoke-test both changes with an open session preserved.</li></ol></details>
+<script>
+const frame=document.querySelector('#frame'), lane=document.querySelector('#lane'), toggle=document.querySelector('#toggle'), after=document.querySelector('#after');
+let collapsed=false;
+function render(){
+  const tucked=after.checked && collapsed;
+  frame.classList.toggle('after',after.checked);
+  lane.classList.toggle('collapsed',tucked);
+  toggle.hidden=!after.checked;
+  document.querySelector('#files').hidden=tucked;
+  document.querySelector('#heading').hidden=tucked;
+  toggle.setAttribute('aria-expanded',String(!tucked));
+  toggle.title=tucked?'Expand file list':'Collapse file list';
+  toggle.setAttribute('aria-label',toggle.title);
+}
+toggle.addEventListener('click',()=>{collapsed=!collapsed;render()});
+document.querySelector('fieldset').addEventListener('change',render);
+render();
+</script></main></body></html>
