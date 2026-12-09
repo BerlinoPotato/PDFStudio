@@ -208,10 +208,13 @@ def sanitize_html(text, assets=None, capture=None):
     return "".join(parser.parts), sorted(parser.notes)
 
 
-def formatted_html(text, kind, assets=None, capture=None):
+def formatted_html(text, kind, assets=None, capture=None, *, preserve_lines=False):
     if kind == "markdown":
         from markdown import markdown
-        value = markdown(text, extensions=["tables", "fenced_code", "sane_lists"])
+        extensions = ["tables", "fenced_code", "sane_lists"]
+        if preserve_lines:
+            extensions.append("nl2br")
+        value = markdown(text, extensions=extensions)
     elif kind == "html":
         value = text
     else:

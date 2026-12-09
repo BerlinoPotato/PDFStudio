@@ -39,7 +39,7 @@ version_file.write_text(str(info), encoding="utf-8")
 command += ["--version-file", str(version_file)]
 command += ["--distpath", str(args.output_dir.resolve())]
 # These optional analysis/CLI dependencies are not used by this application's engine.
-for module in ("pandas", "pytest", "matplotlib", "IPython"):
+for module in ("pandas", "pytest", "matplotlib", "IPython", "tkinter"):
     command += ["--exclude-module", module]
 for source, target in [("vendor/native-host", "vendor/native-host"), ("web/dist", "web/dist"), ("vendor/fonts", "vendor/fonts"), ("vendor/libreoffice", "vendor/libreoffice"), ("vendor/licenses", "vendor/licenses"), ("vendor/prerequisites", "vendor/prerequisites")]:
     if source == "vendor/libreoffice":

@@ -232,7 +232,7 @@ internal static class WindowHost
                         dialog.Title = "PDF Studio - Add files";
                         dialog.Multiselect = true;
                         dialog.CheckFileExists = true;
-                        dialog.Filter = "Supported documents|*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.bmp;*.gif;*.doc;*.docx;*.ppt;*.pptx;*.txt;*.md;*.html;*.htm|All files|*.*";
+                        dialog.Filter = "All files|*.*|Supported documents|*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp;*.bmp;*.gif;*.doc;*.docx;*.ppt;*.pptx;*.txt;*.md;*.html;*.htm;*.markdown;*.text;*.env;*.vtt;*.csv;*.xml;*.json;*.sql";
                         var selected = dialog.ShowDialog(form) == DialogResult.OK ? dialog.FileNames : new string[0];
                         var other = new List<string>();
                         foreach (var file in selected) {

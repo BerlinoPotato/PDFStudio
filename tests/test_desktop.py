@@ -87,8 +87,12 @@ def test_remembered_quit_choice_also_applies_to_the_title_bar(tmp_path):
     desktop.app = SimpleNamespace(extensions={"preferences": preferences})
     desktop.close_pending.acquire()
     desktop.request_close()
-    assert desktop.window.destroyed and desktop.approved.is_set()
-    assert not desktop.window.dialogs and not desktop.window.scripts
+    assert not desktop.window.destroyed
+    assert desktop.window.scripts and not desktop.window.dialogs
+    desktop.window.handled = False
+    desktop.close_pending.acquire()
+    desktop.request_close()
+    assert desktop.window.destroyed and not desktop.window.dialogs
 
 
 def test_external_open_restores_minimized_window_and_signals_interface():

@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 
 from . import utilities
-from .storage import safe_name
+from .storage import import_display_name
 from .images import IMAGE_EXTENSIONS
 from .source_formats import OFFICE_EXTENSIONS, BINARY_EXTENSIONS, MAX_TEXT_BYTES, AUTO_PDF_BYTES, read_source, TextConfirmationRequired
 from .processes import ConversionCancelled, check_cancelled
@@ -35,7 +35,7 @@ class ImportJobs:
                     if isinstance(file, Path):
                         queued.append((file, file.name))
                         continue
-                    name = safe_name(file.filename or "document.pdf")
+                    name = import_display_name(file.filename or "document.pdf")
                     path = folder / (str(index) + Path(name).suffix.lower())
                     file.save(path)
                     queued.append((path, name))

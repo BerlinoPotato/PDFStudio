@@ -20,7 +20,7 @@ from . import engine, templates, utilities
 from .storage import MAX_OPEN_DOCUMENTS, Workspace, app_root, safe_name
 from .imports import ImportJobs
 from .source_jobs import SourceJobs
-from .source_formats import reader_html, ENCODINGS
+from .source_formats import reader_html, formatted_html, ENCODINGS, MAX_TEXT_BYTES
 from .preferences import Preferences
 from .feedback import Feedback
 
@@ -62,7 +62,7 @@ def create_app(data_dir: Path | None = None, *, testing=False):
             # MuPDF operations are serialized; independent HTTP file transfers
             # still use their own streams. MuPDF itself is not thread-safe.
             source_preparation = request.path.startswith("/api/documents/") and request.path.endswith("/prepare")
-            if not request.path.startswith(("/api/import-jobs", "/api/source-jobs", "/api/feedback", "/api/open-files")) and request.path not in {"/api/quit", "/api/save", "/api/preferences", "/api/launch", "/api/choose-files", "/api/import-paths"} and not source_preparation:
+            if not request.path.startswith(("/api/import-jobs", "/api/source-jobs", "/api/feedback", "/api/open-files")) and request.path not in {"/api/quit", "/api/save", "/api/text-drafts/save", "/api/text-drafts/markdown", "/api/preferences", "/api/launch", "/api/choose-files", "/api/import-paths"} and not source_preparation:
                 workspace.lock.acquire()
                 g.studio_locked = True
 
@@ -450,28 +450,69 @@ def create_app(data_dir: Path | None = None, *, testing=False):
         path, name = workspace.artifacts[key]
         return send_file(path, as_attachment=True, download_name=name, conditional=True)
 
-    @app.post("/api/save")
-    def save():
+    def choose_copy(name, open_source):
         nonlocal save_folder
         from .dialogs import choose_save
+        chooser = app.extensions.get("choose_save", choose_save)
+        path = chooser(safe_name(name), str(save_folder))
+        if not path:
+            return None
+        requested = destination = Path(path)
+        index = 1
+        with open_source() as input_:
+            while True:
+                try:
+                    stream = destination.open("xb")
+                except FileExistsError:
+                    index += 1
+                    destination = requested.with_name(f"{requested.stem}_{index}{requested.suffix}")
+                    continue
+                try:
+                    with stream:
+                        shutil.copyfileobj(input_, stream)
+                except OSError:
+                    destination.unlink(missing_ok=True)
+                    raise
+                break
+        save_folder = destination.parent
+        return destination
+
+    @app.post("/api/save")
+    def save():
         data = request.get_json()
         source, name = workspace.artifacts[data["id"]]
-        chooser = app.extensions.get('choose_save', choose_save)
-        path = chooser(safe_name(data.get("name", name)), str(save_folder))
-        if not path:
+        destination = choose_copy(data.get("name", name), lambda: source.open("rb"))
+        if destination is None:
             return jsonify(cancelled=True)
-        destination = Path(path)
-        stem, extension, index = destination.stem, destination.suffix, 1
-        while True:
-            try:
-                with destination.open("xb") as stream, source.open("rb") as input_:
-                    shutil.copyfileobj(input_, stream)
-                break
-            except FileExistsError:
-                index += 1
-                destination = destination.with_name(f"{stem}_{index}{extension}")
-        save_folder = destination.parent
         return jsonify(cancelled=False, name=destination.name, path=str(destination))
+
+    def draft_payload():
+        data = request.get_json()
+        text = data.get("text") if isinstance(data, dict) else None
+        if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_TEXT_BYTES:
+            raise ValueError("Enter text within the 8 MB draft limit.")
+        return data, text
+
+    @app.post("/api/text-drafts/markdown")
+    def preview_draft_markdown():
+        data, text = draft_payload()
+        assets = {}
+        if data.get("documentId"):
+            with workspace.lock:
+                source = workspace.document(data["documentId"], pdf=False).source
+                if not source or source.kind != "markdown":
+                    raise ValueError("Select a Markdown source document.")
+                assets = dict(source.assets)
+        content, _ = formatted_html(text, "markdown", assets, preserve_lines=not data.get("documentId"))
+        return jsonify(html=reader_html(content))
+
+    @app.post("/api/text-drafts/save")
+    def save_draft():
+        data, text = draft_payload()
+        destination = choose_copy(data.get("name") or "Pasted text.txt", lambda: io.BytesIO(text.encode("utf-8")))
+        if destination is None:
+            return jsonify(saved=False)
+        return jsonify(saved=True, name=destination.name)
 
     @app.post("/api/spreadsheet")
     def spreadsheet():

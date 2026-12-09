@@ -65,12 +65,19 @@ const {Reader}=await component('Reader',source=>source
 
 const {EditorToolbar}=await component('EditorToolbar');
 const {Inspector}=await component('Inspector',source=>source.replace("from './ui'","from './ui.mjs'"));
-const {SourceReader}=await component('SourceReader',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './Reader'","from './Reader.mjs'").replace("from './ui'","from './ui.mjs'"));
+const rewriteText=source=>source.replace("from './TextPreview'","from './TextPreview.mjs'").replace("from './textFormats'",`from '${pathToFileURL(resolve('web/src/textFormats.ts')).href}'`);
+await component('TextPreview',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("import './TextPreview.css';",''));
+await component('PasteReader',rewriteText);
+const {SourceReader}=await component('SourceReader',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("from './Reader'","from './Reader.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {FeedbackPanel}=await component('Feedback',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {Tools}=await component('Tools',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 await writeFile(resolve(cache,'app-stubs.mjs'),`import React from 'react';import {EditorToolbar} from './EditorToolbar.mjs';export {Inspector} from './Inspector.mjs';export const Editor=React.forwardRef((props,ref)=>{globalThis.editorProps=props;return React.createElement(EditorToolbar,{tool:props.tool,onTool:props.onTool,onText(){},onImage(){}});});export const Organize=()=>React.createElement('div',null,'Organize test workspace');export const TemplateControls=()=>null;`);
 await component('FileListItem',source=>source.replace("from './ActionMenu'","from './ActionMenu.mjs'"));
+await component('HtmlWorkspacePane',source=>source.replace("from './htmlWorkspace'",`from '${pathToFileURL(resolve('web/src/htmlWorkspace.ts')).href}'`));
 const {default:App}=await component('App',source=>source
+ .replace("from './PasteReader'","from './PasteReader.mjs'")
+ .replace("from './HtmlWorkspacePane'","from './HtmlWorkspacePane.mjs'")
+ .replace("from './htmlWorkspace'",`from '${pathToFileURL(resolve('web/src/htmlWorkspace.ts')).href}'`)
  .replace(/import\('\.\/(Reader|SourceReader|Tools)'\)/g,"import('./$1.mjs')")
  .replace(/import\('\.\/(Organize|Editor|Templates)'\)/g,"import('./app-stubs.mjs')")
  .replace("from './api'","from './api-test.mjs'")
@@ -1300,5 +1307,97 @@ test('header stays compact and search, theme and exit remain reachable',async()=
   const before=toggle.getAttribute('aria-label');
   await act(async()=>toggle.click());assert.notEqual(toggle.getAttribute('aria-label'),before);
   assert.ok(f.button('Share feedback'));assert.ok(f.button('Exit PDF Studio'));
+ }finally{await f.dispose();}
+});
+
+test('pasted text retains source across documents, preview, canceled save and quit',async()=>{
+ const requests=[];
+ let saved=false;
+ const f=await notificationAppFixture([notificationDoc('existing')],async(path,body)=>{
+  requests.push({path,body});if(path==='/text-drafts/markdown')return {html:'<strong>Field guide</strong>'};return {saved};
+ },{confirmQuit:false});
+ try {
+  assert.ok(f.button('Paste text'));
+  await act(async()=>f.button('Paste text').click());
+  const input=f.container.querySelector('textarea[aria-label="Pasted text source"]');
+  assert.equal(document.activeElement,input);
+  await act(async()=>{
+   Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,'**Field guide**');
+   input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  });
+  await act(async()=>f.button('Preview').click());
+  assert.match(f.container.querySelector('.paste-reader iframe').srcdoc,/<strong>Field guide<\/strong>/);
+  await act(async()=>f.container.querySelector('.source-select').click());
+  await act(async()=>f.container.querySelectorAll('.source-select')[1].click());
+  await act(async()=>f.button('Source').click());
+  assert.equal(f.container.querySelector('textarea').value,'**Field guide**');
+  await act(async()=>window.dispatchEvent(new window.Event('pdfstudio:close-request')));
+  assert.ok([...f.container.querySelectorAll('dialog button')].find(b=>b.textContent==='Save as…'));
+  await act(async()=>[...f.container.querySelectorAll('dialog button')].find(b=>b.textContent==='Save as…').click());
+  assert.equal(requests.some(r=>r.path==='/quit'),false);
+  assert.ok(f.button('Keep working'));
+  await act(async()=>f.button('Keep working').click());
+  assert.equal(f.container.querySelector('textarea').value,'**Field guide**');
+  saved=true;
+  await act(async()=>f.container.querySelector('[aria-label="Close Pasted text"]').click());
+  await act(async()=>[...f.container.querySelectorAll('dialog button')].find(b=>b.textContent==='Save as…').click());
+  assert.deepEqual(requests.at(-1),{path:'/text-drafts/save',body:{name:'Pasted text.md',text:'**Field guide**'}});
+  assert.equal(f.container.querySelectorAll('.source-select').length,1);
+ }finally{await f.dispose();}
+});
+
+test('pasting into an empty draft opens preview; subsequent source edits keep normal paste',async()=>{
+ const f=await notificationAppFixture([],async()=>({html:'<p>Draft</p>'}));
+ globalThis.Element=window.Element;
+ function paste(target,text){
+  const event=new window.Event('paste',{bubbles:true,cancelable:true});
+  Object.defineProperty(event,'clipboardData',{value:{files:[],items:[],getData:type=>type==='text/plain'?text:''}});
+  target.dispatchEvent(event);return event;
+ }
+ try{
+  await act(async()=>f.button('Paste text').click());
+  await act(async()=>assert.equal(paste(f.container.querySelector('textarea'),'A,Qty\nLabel,3').defaultPrevented,true));
+  const select=f.container.querySelector('.paste-reader select');
+  await act(async()=>{select.value='csv';select.dispatchEvent(new window.Event('change',{bubbles:true}));});
+  assert.deepEqual([...f.container.querySelectorAll('.paste-reader td')].map(td=>td.textContent),['Label','3']);
+  await act(async()=>f.button('Source').click());
+  assert.equal(f.container.querySelector('textarea').value,'A,Qty\nLabel,3');
+  await act(async()=>assert.equal(paste(f.container.querySelector('textarea'),'another cell').defaultPrevented,false));
+  assert.equal(f.container.querySelectorAll('.source-select').length,1);
+  await act(async()=>paste(f.container.querySelector('.app-header'),'Second'));
+  assert.equal(f.container.querySelectorAll('.source-select').length,2);
+  assert.ok(f.container.querySelector('.paste-reader iframe'));
+ }finally{await f.dispose();}
+});
+
+test('imported JSON opens formatted, shows exact source and preserves its original PDF controls',async()=>{
+ const doc={...notificationDoc('record'),name:'record.JSON',sourceKind:'text',kind:'text'};
+ const source='{"qty":3,"item":"label"}';
+ const f=await notificationAppFixture([doc],async()=>({text:source,html:'',kind:'text',encoding:'utf-8',warnings:[],layout:{paper:'A4',orientation:'portrait',fontSize:11,wrap:true}}));
+ try{
+  assert.match(f.container.querySelector('.text-preview pre').textContent,/\n  "qty": 3/);
+  await act(async()=>f.button('Source').click());assert.equal(f.container.querySelector('.source-text').textContent,source);
+  await act(async()=>f.button('PDF preview').click());assert.ok(f.container.querySelector('.reader-pages'));
+  await act(async()=>f.button('Preview').click());assert.ok(f.container.querySelector('.text-token-word'));
+ }finally{await f.dispose();}
+});
+
+test('Markdown working previews retain their document identity and source text',async()=>{
+ const doc={...notificationDoc('manual'),name:'manual.md',sourceKind:'markdown',kind:'markdown'};
+ const original='## Manual\n![Label](label.png)';
+ const calls=[];
+ const f=await notificationAppFixture([doc],async(path,body)=>{
+  calls.push({path,body});if(path.endsWith('/source'))return {text:original,html:'<h2>Manual</h2>',kind:'markdown',encoding:'utf-8',warnings:[],layout:{paper:'A4',orientation:'portrait',fontSize:11,wrap:true}};
+  return {html:'<h2>Guide</h2>'};
+ });
+ try{
+  assert.match(f.container.querySelector('iframe').srcdoc,/Manual/);
+  await act(async()=>f.button('Source').click());assert.equal(f.container.querySelector('.source-text').textContent,original);
+  await act(async()=>f.button('Edit text').click());
+  const input=f.container.querySelector('textarea');
+  await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(input,original.replace('Manual','Guide'));input.dispatchEvent(new window.Event('input',{bubbles:true}));});
+  await act(async()=>f.button('Preview').click());
+  assert.deepEqual(calls.at(-1),{path:'/text-drafts/markdown',body:{text:original.replace('Manual','Guide'),documentId:doc.id}});
+  assert.match(f.container.querySelector('iframe').srcdoc,/Guide/);
  }finally{await f.dispose();}
 });

@@ -1,0 +1,13 @@
+﻿.text-preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 1rem 1.3rem; color: #172d39; background: #fff; }
+.text-preview pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 0.91rem/1.6 Consolas, monospace; tab-size: 4; }
+.text-preview table { border-collapse: collapse; font-size: 0.94rem; }
+.text-preview th, .text-preview td { border: 1px solid #cad4da; padding: 0.35rem 0.7rem; text-align: left; white-space: pre-wrap; vertical-align: top; }
+.text-preview th { background: #edf2f4; }
+.text-preview dl { margin: 0; }
+.text-preview dl > div { border-bottom: 1px solid #d5dfe3; padding: 0.5rem 0; }
+.text-preview dt { color: #425864; font: 0.85rem/1.5 Consolas, monospace; }
+.text-preview dd { margin: 0.25rem 0; white-space: pre-wrap; }
+.text-token-word, .text-token-tag { color: #215392; }
+.text-token-literal { color: #7d3c18; }
+.text-token-comment { color: #516658; font-style: italic; }
+

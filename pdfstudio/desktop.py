@@ -64,14 +64,13 @@ class DesktopHost:
     def request_close(self):
         try:
             preferences = getattr(self.app, "extensions", {}).get("preferences")
-            if preferences and not preferences.read()["confirmQuit"]:
-                self.quit()
-                return
             handled = self.window.evaluate_js(
                 "Boolean(window.__pdfStudioReady && "
                 "window.dispatchEvent(new Event('pdfstudio:close-request')))"
             )
-            if not handled and self.window.create_confirmation_dialog(
+            if handled:
+                return
+            if (preferences and not preferences.read()["confirmQuit"]) or self.window.create_confirmation_dialog(
                 "Quit PDF Studio",
                 "Save any results you want to keep before quitting. "
                 "Temporary documents and unsaved edits will be cleared. Quit PDF Studio?",

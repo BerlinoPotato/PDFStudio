@@ -1,5 +1,7 @@
 # PDF Studio
 
+**Release decision, 2 December 2026.** Use **0.1.106** for offline HTML playback with local or embedded images. The **0.1.107** online-image review build was retired. Online image fetching and search are closed. The next application change starts from the 0.1.106 feature set and uses **0.1.108**.
+
 The current version appears in small text at the bottom right of the app,
 including the landing page. Public versions use `0.0.000` formatting and advance
 with every delivered change. To make a new change, run
@@ -168,6 +170,19 @@ open as text directly, with an **Opened as text** toast and **Change view** acti
 Ambiguous encodings offer **Open as text**, an encoding choice and an optional
 remembered choice for that extension. Unsupported binary files get a toast;
 other valid files in the batch continue opening.
+
+**Paste text** opens a temporary draft. Paste into the empty editor to see the Markdown
+preview, or paste plain text directly into the reading workspace. Switch between
+**Source** and **Preview** to edit and read. Choose Markdown, JSON, SQL, XML,
+CSV, WebVTT or plain text in the format selector. **Save as** writes the UTF-8
+source to a file you choose. Drafts stay in the current window until closed.
+Closing an unsaved draft offers to save it, keep it open or discard it.
+
+Imported JSON, SQL and XML have syntax-colored previews. CSV opens as a table
+and WebVTT shows timed captions. Markdown can display PNG/JPEG companions
+selected in the same import batch. Pasted Markdown has no source directory.
+Unavailable images show their descriptions. Large or malformed structured
+documents remain readable in Source.
 
 HTML opens in an isolated static reader without automatic PDF conversion.
 Scripts, forms, navigation and external file/network access are disabled.

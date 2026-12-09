@@ -35,6 +35,13 @@ def safe_name(value: str, default: str = "document") -> str:
     return name
 
 
+def import_display_name(value: str) -> str:
+    name = safe_name(value)
+    if re.fullmatch(r"\.[\w-]+(?:\.[\w-]+)*", value):
+        return "." + name[:179]
+    return name
+
+
 @dataclass
 class Document:
     id: str
@@ -151,6 +158,7 @@ class Workspace:
                 self.documents[key] = document
             original = self.root / (document.id + ".original")
             original.write_bytes(data)
+            document.name = import_display_name(name)
             document.source_path, document.source = original, source
             return document
 
