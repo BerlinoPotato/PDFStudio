@@ -1658,21 +1658,21 @@ test('formatted captures keep the same editable structure from Read and the empt
  }finally{await f.dispose();}
 });
 
-test('file panel toggles across modes and restores the selected file',async()=>{
+test('Show file list checkbox controls the entire panel across modes',async()=>{
  const f=await notificationAppFixture([notificationDoc('panel')],async()=>({}));
  try {
-  const toggle=f.container.querySelector('button[aria-label="Collapse file list"]');
-  assert.ok(toggle,'initially expanded panel has a collapse button');
+  const toggle=f.container.querySelector('.main-nav input[type=checkbox]');
+  assert.ok(toggle,'file visibility checkbox in workflow navigation');
+  assert.equal(toggle.labels[0].textContent.trim(),'Show file list');
+  const panel=document.getElementById(toggle.getAttribute('aria-controls'));
+  assert.ok(toggle.checked && !panel.hidden);
   await act(async()=>toggle.click());
-  const list=document.getElementById(toggle.getAttribute('aria-controls'));
-  assert.equal(toggle.getAttribute('aria-label'),'Expand file list');
-  assert.equal(toggle.getAttribute('aria-expanded'),'false');
-  assert.equal(list.hidden,true);
+  assert.ok(!toggle.checked && panel.hidden);
   await act(async()=>f.button('Organize').click());
   await act(async()=>f.button('Read').click());
-  assert.equal(list.hidden,true);
+  assert.ok(!toggle.checked && panel.hidden);
   await act(async()=>toggle.click());
-  assert.equal(list.hidden,false);
-  assert.equal(list.querySelector('.source-select[aria-pressed=true]').dataset.documentId,'panel');
+  assert.ok(toggle.checked && !panel.hidden);
+  assert.equal(panel.querySelector('.source-select[aria-pressed=true]').dataset.documentId,'panel');
  } finally {await f.dispose();}
 });
