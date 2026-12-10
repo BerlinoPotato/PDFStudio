@@ -25,18 +25,18 @@ Your existing window stays open. New launches use the updated version. To distri
 keep the current installer and its matching signed `stable-release.json` together in the release folder.
 
 To remove PDF Studio, search Windows for **PDF Studio**, right-click it, and choose **Uninstall**.
-You can also search directly for **Uninstall PDF Studio**. Saved documents and captures stay in their folders.
+Saved documents and captures stay in their folders.
 
 ## Start on this development computer
 
 For installation on another Windows x64 computer, copy only
-**dist\installers\PDFStudio-Setup-0.1.116.exe** and run it. The setup wizard
+**dist\installers\PDFStudio-Setup-0.1.117.exe** and run it. The setup wizard
 installs the complete application and creates a Start menu shortcut, with an
 optional Desktop shortcut. You can keep the setup EXE in `bApps`; it does not
 need any adjacent files. The application files are created in the chosen
 installation folder automatically. Launch the installed shortcut afterward.
 
-Double-click **dist\standalone-0.1.116\PDFStudio\PDFStudio.exe** to use this change set's
+Double-click **dist\standalone-0.1.117\PDFStudio\PDFStudio.exe** to use this change set's
 self-contained Windows build. Keep its adjacent runtime files together. It opens
 its own desktop window; document processing runs in the bundled local process.
 Use the **PDF Studio (browser)** Start menu shortcut, or `PDFStudio.exe --browser`,

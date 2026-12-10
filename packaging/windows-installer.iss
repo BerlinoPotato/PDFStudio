@@ -53,10 +53,13 @@ Source: "{#BundleDir}\*"; DestDir: "{app}\{#VersionDir}"; Excludes: "windows-int
 Root: HKCU; Subkey: "Software\PDFStudio"; ValueType: string; ValueName: "ReleaseFolder"; ValueData: "{src}"; Flags: createvalueifdoesntexist uninsdeletevalue; Check: not IsTestInstall
 #include GeneratedDir + "\registration.iss"
 
+[InstallDelete]
+; Retire the separate Search entry created by 0.1.116.
+Type: files; Name: "{userprograms}\Uninstall PDF Studio.lnk"; Check: not IsTestInstall
+
 [Icons]
 Name: "{userprograms}\PDF Studio"; Filename: "{#AppExe}"; WorkingDir: "{app}\{#VersionDir}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Desktop"; Check: not IsTestInstall
 Name: "{userprograms}\PDF Studio (browser)"; Filename: "{#AppExe}"; Parameters: "--browser"; WorkingDir: "{app}\{#VersionDir}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Desktop"; Check: not IsTestInstall
-Name: "{userprograms}\Uninstall PDF Studio"; Filename: "{uninstallexe}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Uninstall"; Check: not IsTestInstall
 Name: "{userdesktop}\PDF Studio"; Filename: "{#AppExe}"; WorkingDir: "{app}\{#VersionDir}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Desktop"; Tasks: desktopicon; Check: not IsTestInstall
 
 [Run]
