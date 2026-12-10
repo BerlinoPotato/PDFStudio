@@ -247,6 +247,13 @@ internal static class WindowHost
                         }
                         result = new { paths = other.ToArray(), order = order.ToArray() };
                     }
+                } else if (action == "choose-folder") {
+                    using (var dialog = new FolderBrowserDialog()) {
+                        dialog.Description = "Choose a folder for PDF Studio";
+                        dialog.SelectedPath = Text(command, "folder");
+                        form.Reveal();
+                        result = dialog.ShowDialog(form) == DialogResult.OK ? dialog.SelectedPath : null;
+                    }
                 } else if (action == "choose-save") {
                     using (var dialog = new SaveFileDialog()) {
                         string name = Path.GetFileName(Text(command, "name"));

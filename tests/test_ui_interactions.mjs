@@ -51,7 +51,7 @@ await component('ui',source=>source.replace("from './BrandLogo'","from './BrandL
 await writeFile(resolve(cache,'api-test.mjs'),`export const api=(...args)=>args.length===1 && args[0].endsWith('/comments') ? Promise.resolve({notes:[],canUndo:false,canRedo:false}) : globalThis.studioApi(...args);export const uploadFiles=(...args)=>globalThis.studioUpload(...args);export const savePasteText=(name,text)=>globalThis.studioApi('/text-drafts/save',{name,text});export function setToken(){}export const nativeSave=(...args)=>globalThis.studioNativeSave?globalThis.studioNativeSave(...args):Promise.resolve({cancelled:true});`);
 const commentsHook=await transformWithOxc((await readFile('web/src/useReadComments.ts','utf8')).replace("from './api'","from './api-test.mjs'"),'useReadComments.ts');
 await writeFile(resolve(cache,'useReadComments.mjs'),commentsHook.code);
-await component('ReadComments',source=>source.replace("from './ui'","from './ui.mjs'").replace("from './useReadComments'","from './useReadComments.mjs'").replace("from './clipboard'",`from '${pathToFileURL(resolve('web/src/clipboard.ts')).href}'`).replace("import './ReadComments.css';",''));
+const {CommentComposer}=await component('ReadComments',source=>source.replace("from './ui'","from './ui.mjs'").replace("from './useReadComments'","from './useReadComments.mjs'").replace("from './clipboard'",`from '${pathToFileURL(resolve('web/src/clipboard.ts')).href}'`).replace("import './ReadComments.css';",''));
 const {Reader}=await component('Reader',source=>source
  .replace("from './useReadComments'","from './useReadComments.mjs'")
  .replace("from './ReadComments'","from './ReadComments.mjs'")
@@ -72,10 +72,12 @@ await component('PasteReader',source=>rewriteText(source).replace("from './clipb
 const {SourceReader}=await component('SourceReader',source=>rewriteText(source).replace("from './api'","from './api-test.mjs'").replace("from './Reader'","from './Reader.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {FeedbackPanel}=await component('Feedback',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {Tools}=await component('Tools',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
-await writeFile(resolve(cache,'app-stubs.mjs'),`import React from 'react';import {EditorToolbar} from './EditorToolbar.mjs';export {Inspector} from './Inspector.mjs';export const Editor=React.forwardRef((props,ref)=>{globalThis.editorProps=props;return React.createElement(EditorToolbar,{tool:props.tool,onTool:props.onTool,onText(){},onImage(){}});});export const Organize=()=>React.createElement('div',null,'Organize test workspace');export const TemplateControls=()=>null;`);
+await writeFile(resolve(cache,'app-stubs.mjs'),`import React from 'react';import {EditorToolbar} from './EditorToolbar.mjs';export {Inspector} from './Inspector.mjs';export const Editor=React.forwardRef((props,ref)=>{globalThis.editorProps=props;React.useImperativeHandle(ref,()=>globalThis.testEditorHandle,[]);return React.createElement(EditorToolbar,{tool:props.tool,onTool:props.onTool,onText(){},onImage(){}});});export const Organize=()=>React.createElement('div',null,'Organize test workspace');export const TemplateControls=()=>null;`);
 await component('FileStrip',source=>source.replace("from './ActionMenu'","from './ActionMenu.mjs'").replace("import './FileStrip.css';",''));
 await component('HtmlWorkspacePane',source=>source.replace("from './htmlWorkspace'",`from '${pathToFileURL(resolve('web/src/htmlWorkspace.ts')).href}'`));
+await component('UpdateSettings',source=>source.replace("from './api'","from './api-test.mjs'"));
 const {default:App}=await component('App',source=>source
+ .replace("from './UpdateSettings'","from './UpdateSettings.mjs'")
  .replace("from './PasteReader'","from './PasteReader.mjs'")
  .replace("from './HtmlWorkspacePane'","from './HtmlWorkspacePane.mjs'")
  .replace("from './htmlWorkspace'",`from '${pathToFileURL(resolve('web/src/htmlWorkspace.ts')).href}'`)
@@ -1745,4 +1747,151 @@ test('new text draft waits for the connection on startup',async()=>{
   assert.equal(draftButton.disabled,false);
   await act(async()=>draftButton.click());assert.equal(container.querySelector('[role=tab]').textContent,'Pasted text');
  }finally{await act(async()=>root.unmount());container.remove();}
+});
+
+test('inactive image tab saves its own original PNG',async()=>{
+ const calls=[];
+ const f=await notificationAppFixture([{...notificationDoc('proof'),kind:'image'},notificationDoc('report')],async(path,body)=>{
+  if(path==='/export/image'){calls.push(body);return {id:'out',name:'proof.png'};}
+  return {};
+ });
+ try{
+  await act(async()=>f.container.querySelector('[data-document-id="report"]').click());
+  await act(async()=>f.container.querySelector('[data-document-id="proof"]').dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true})));
+  assert.ok(f.button('Paste folder settings…'));
+  const save=f.button('Save image as PNG…');assert.ok(save);
+  await act(async()=>save.click());
+  assert.deepEqual(calls,[{id:'proof'}]);
+ }finally{await f.dispose();}
+});
+
+test('capture settings keep a canceled folder choice off',async()=>{
+ const f=await notificationAppFixture([],async(path)=>path==='/paste-folder/choose'?{path:'',enabled:false}:{});
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  const toggle=[...f.container.querySelectorAll('label')].find(label=>label.textContent.includes('Save pasted images to folder'))?.querySelector('input');
+  assert.ok(toggle);await act(async()=>toggle.click());assert.equal(toggle.checked,false);
+  assert.equal(f.button('Open folder').disabled,true);
+ }finally{await f.dispose();}
+});
+
+test('pasted comment photos supply original files for capture and dropped photos stay local to the comment',async()=>{
+ const container=document.body.appendChild(document.createElement('div')),root=createRoot(container);
+ const oldCanvas=window.HTMLCanvasElement.prototype.getContext,oldURL=window.HTMLCanvasElement.prototype.toDataURL;
+ const oldBitmap=globalThis.createImageBitmap,seen=[];
+ let releaseFirst;const first=new Promise(resolve=>{releaseFirst=resolve;});
+ globalThis.createImageBitmap=async()=>{await first;return {width:7,height:3,close(){}};};
+ window.HTMLCanvasElement.prototype.getContext=()=>({fillRect(){},drawImage(){}});
+ window.HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/jpeg;base64,eA==';
+ const dialog=window.HTMLDialogElement.prototype.showModal;
+ window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+ try{
+  await act(async()=>root.render(React.createElement(CommentComposer,{c:{draft:{page:1},setDraft(){}},onPastedImages:files=>seen.push(...files)})));
+  const form=container.querySelector('form');
+  for(const type of ['paste','paste','drop']){
+   const event=new window.Event(type,{bubbles:true,cancelable:true});
+   Object.defineProperty(event,type==='paste'?'clipboardData':'dataTransfer',{value:{files:[new File(['original'],'p.png',{type:'image/png'})]}});
+   await act(async()=>form.dispatchEvent(event));
+  }
+  await act(async()=>releaseFirst());
+  assert.equal(container.querySelectorAll('.read-image-input img').length,3);
+  assert.equal(seen.length,2);assert.equal(await seen[0].text(),'original');
+ }finally{
+  await act(async()=>root.unmount());container.remove();
+  window.HTMLCanvasElement.prototype.getContext=oldCanvas;window.HTMLCanvasElement.prototype.toDataURL=oldURL;
+  globalThis.createImageBitmap=oldBitmap;window.HTMLDialogElement.prototype.showModal=dialog;
+ }
+});
+
+test('rapid image pastes capture each document, a failed capture keeps its tab, and file imports skip capture',async()=>{
+ globalThis.Element=window.Element;
+ let seq=0;const captures=[],jobs=new Map();
+ globalThis.studioUpload=async files=>{
+  const id='job'+(++seq);jobs.set(id,files.map((_,i)=>({...notificationDoc(id+i),kind:'image'})));
+  return {id};
+ };
+ const f=await notificationAppFixture([],async(path,body)=>{
+  if(path==='/paste-folder/choose')return {path:'Pictures',enabled:true};
+  if(path.startsWith('/import-jobs/')){
+   const documents=jobs.get(path.split('/').at(-1).split('?')[0]);
+   return {done:true,completed:documents.length,total:documents.length,documents,errors:[],files:[]};
+  }
+  if(path==='/paste-folder/capture'){
+   captures.push(body.id);if(captures.length===1)throw Error('Folder unavailable');
+   return {saved:true,name:'test.png'};
+  }
+  return {};
+ });
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  await act(async()=>[...f.container.querySelectorAll('label')].find(label=>label.textContent.includes('Save pasted images to folder')).querySelector('input').click());
+  await act(async()=>f.button('Done').click());
+  const image=new File(['original'],'p.png',{type:'image/png'});
+  await act(async()=>{
+   for(const files of [[image,image],[image]]){
+    const event=new window.Event('paste',{bubbles:true,cancelable:true});
+    Object.defineProperty(event,'clipboardData',{value:{files}});
+    f.container.querySelector('main').dispatchEvent(event);
+   }
+  });
+  assert.deepEqual(captures,['job10','job11','job20'], 'uploads '+seq+' '+f.container.textContent);
+  assert.ok(f.container.querySelector('[data-document-id="job10"]'));
+  assert.ok([...f.container.querySelectorAll('button')].some(b=>b.textContent.includes('Save image as PNG')));
+  await act(async()=>f.drop([image]));
+  assert.equal(jobs.size,3);assert.equal(captures.length,3);
+ }finally{await f.dispose();}
+});
+
+test('Settings checks the chosen release folder and sends only the verified offer for installation',async()=>{
+ const calls=[];
+ const f=await notificationAppFixture([],async(path,body)=>{
+  calls.push([path,body]);
+  if(path==='/updates')return {folder:'C:/Releases',currentVersion:'0.1.116',nativeChooser:true};
+  if(path==='/updates/check')return {status:'available',version:'0.1.117',offer:'verified'};
+  if(path==='/updates/install')return {status:'canceled'};
+  if(path==='/updates/folder')return {folder:'D:/Stable',currentVersion:'0.1.116',nativeChooser:true};
+  return {};
+ });
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  const panel=f.container.querySelector('section[aria-label="Updates"]');
+  assert.match(panel.textContent,/C:\/Releases/);
+  assert.equal(calls.filter(([path])=>path==='/updates/check').length,0);
+  await act(async()=>f.button('Check for updates').click());
+  assert.match(panel.textContent,/0\.1\.117 is available/);
+  await act(async()=>f.button('Install update…').click());
+  assert.deepEqual(calls.find(([path])=>path==='/updates/install')[1],{offer:'verified'});
+  assert.match(panel.textContent,/Installation canceled/);
+  await act(async()=>f.button('Change release folder…').click());
+  assert.match(panel.textContent,/D:\/Stable/);
+  assert.doesNotMatch(panel.textContent,/Install update/);
+ }finally{await f.dispose();}
+});
+
+
+test('Edit / Fill captures pasted assets and keeps their selected folder visible',async()=>{
+ const placed=[],saved=[];
+ globalThis.Element=window.Element;
+ globalThis.testEditorHandle={addImage:async asset=>placed.push(asset.id)};
+ const f=await notificationAppFixture([notificationDoc('proof')],async(path,body)=>{
+  if(path==='/paste-folder/choose')return {enabled:true,path:'Pictures'};
+  if(path==='/assets')return {id:'asset'+placed.length,name:'signature.png',url:'/image'};
+  if(path==='/paste-folder/capture'){saved.push(body.assetId);return {name:'copy.png',saved:true};}
+  return {};
+ });
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  await act(async()=>[...f.container.querySelectorAll('label')].find(label=>label.textContent.includes('Save pasted images to folder')).querySelector('input').click());
+  await act(async()=>f.button('Done').click());await act(async()=>f.button('Edit / Fill').click());
+  const image=new File(['example'],'image.png',{type:'image/png'});
+  const event=new window.Event('paste',{bubbles:true,cancelable:true});
+  Object.defineProperty(event,'clipboardData',{value:{files:[image,image]}});
+  await act(async()=>f.container.querySelector('main').dispatchEvent(event));
+  assert.deepEqual(placed,['asset0','asset1']);assert.deepEqual(saved,placed);
+  assert.match(f.container.querySelector('.app-footer').textContent,/Pictures/);
+  const input=f.container.querySelector('#image-input');
+  Object.defineProperty(input,'files',{value:[image]});
+  await act(async()=>input.dispatchEvent(new window.Event('change',{bubbles:true})));
+  assert.equal(placed.length,3);assert.equal(saved.length,2);
+ }finally{await f.dispose();delete globalThis.testEditorHandle;}
 });

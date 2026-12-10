@@ -285,7 +285,7 @@ class Workspace:
         self.artifacts[key] = (path, name)
         return {"id": key, "name": name, "size": len(data), "url": f"/api/artifacts/{key}"}
 
-    def export_image(self, *, document_id=None, asset_id=None, name="image") -> dict:
+    def image_png(self, *, document_id=None, asset_id=None, name="image") -> tuple[bytes, str]:
         """Save source pixels, not the PDF preview or editor transformations."""
         if bool(document_id) == bool(asset_id):
             raise ValueError("Choose one image to save.")
@@ -300,7 +300,10 @@ class Workspace:
                 raise ValueError("This image is no longer available.")
         data = path.read_bytes()
         data = decode_images(data)[0][0]
-        return self.artifact(data, Path(safe_name(name)).stem + ".png")
+        return data, Path(safe_name(name)).stem + ".png"
+
+    def export_image(self, *, document_id=None, asset_id=None, name="image") -> dict:
+        return self.artifact(*self.image_png(document_id=document_id, asset_id=asset_id, name=name))
 
     def profile_list(self):
         result = []

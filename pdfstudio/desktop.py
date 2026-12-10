@@ -128,6 +128,8 @@ class DesktopWindows:
         app.extensions['shutdown'] = host.quit
         app.extensions['choose_files'] = (host.window.choose_files if hasattr(host.window, 'choose_files')
                                           else lambda: host.window.create_file_dialog(self.webview.OPEN_DIALOG, allow_multiple=True))
+        if hasattr(host.window, 'choose_folder'):
+            app.extensions['choose_folder'] = host.window.choose_folder
         if hasattr(host.window, 'choose_save'):
             app.extensions['choose_save'] = host.window.choose_save
         session = dict(app=app, host=host, server=server, worker=worker, closed=False, finished=threading.Event())

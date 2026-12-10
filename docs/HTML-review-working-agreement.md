@@ -6,6 +6,8 @@ Before implementing a proposed change, create one self-contained HTML file that 
 
 For an existing workflow, show Before and After using the same realistic example. For a new feature, show the proposed flow. Make the controls under review work. For backend or automation changes, show a representative input and the expected output or state transition. Label simulated behavior clearly.
 
+For an existing app, start from a screenshot of the current screen using sample data or render the actual app components. Show the proposed change in that same screen, at its intended location and scale. Preserve the surrounding navigation, labels, and layout. Let me operate the control in context and see the result. Identify any simulated native or system dialog. Check the preview against the running app before sharing it.
+
 Include the implementation steps and a concrete verification check for each change. Keep supporting detail expandable. Open the page and test the controls offline before sharing it. Use the same file for revisions so I always know where to look.
 
 Wait for my explicit approval of the design before changing the product. Once I approve, carry out the authorized work, test the affected behavior, and report what was delivered, where to find it and any remaining limits. Ask again when the scope materially changes. Follow the project's existing safety, release and delivery rules.
@@ -16,7 +18,7 @@ Never use bold edges as decoration or to indicate selection or emphasis. This in
 
 ## Short prompt for a new conversation
 
-Before implementing, show me the plan and design in one offline HTML file. Let me try the change on a realistic example, include implementation steps and checks, and revise the same page until I approve. After approval, implement, verify and deliver within the agreed scope. Never use bold decorative or selected-state edges. Use quiet surfaces and fine dividers, and keep keyboard focus visible.
+Before implementing, show me the plan and design in one offline HTML file. Show the change in the actual app screen and let me try it on a realistic example, include implementation steps and checks, and revise the same page until I approve. After approval, implement, verify and deliver within the agreed scope. Never use bold decorative or selected-state edges. Use quiet surfaces and fine dividers, and keep keyboard focus visible.
 
 ## Where to use it
 

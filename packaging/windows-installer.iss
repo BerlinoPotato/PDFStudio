@@ -21,7 +21,8 @@ MinVersion=10.0.14393
 OutputDir={#InstallerOutput}
 OutputBaseFilename=PDFStudio-Setup-{#AppVersion}
 SetupIconFile={#BundleDir}\_internal\web\dist\branding\pdfstudio.ico
-UninstallDisplayIcon={#AppIcon}
+UninstallDisplayName=PDF Studio
+UninstallDisplayIcon={#AppExe}
 UninstallFilesDir={app}\uninstall
 CreateUninstallRegKey=not IsTestInstall
 Compression=lzma2/fast
@@ -48,11 +49,14 @@ Source: "{#BundleDir}\_internal\vendor\prerequisites\MicrosoftEdgeWebView2Runtim
 Source: "{#BundleDir}\*"; DestDir: "{app}\{#VersionDir}"; Excludes: "windows-integration.json,_internal\vendor\prerequisites\VC_redist.x64.exe,_internal\vendor\prerequisites\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]
+; Seed the original distribution folder once. Settings keeps explicit changes per user.
+Root: HKCU; Subkey: "Software\PDFStudio"; ValueType: string; ValueName: "ReleaseFolder"; ValueData: "{src}"; Flags: createvalueifdoesntexist uninsdeletevalue; Check: not IsTestInstall
 #include GeneratedDir + "\registration.iss"
 
 [Icons]
 Name: "{userprograms}\PDF Studio"; Filename: "{#AppExe}"; WorkingDir: "{app}\{#VersionDir}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Desktop"; Check: not IsTestInstall
 Name: "{userprograms}\PDF Studio (browser)"; Filename: "{#AppExe}"; Parameters: "--browser"; WorkingDir: "{app}\{#VersionDir}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Desktop"; Check: not IsTestInstall
+Name: "{userprograms}\Uninstall PDF Studio"; Filename: "{uninstallexe}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Uninstall"; Check: not IsTestInstall
 Name: "{userdesktop}\PDF Studio"; Filename: "{#AppExe}"; WorkingDir: "{app}\{#VersionDir}"; IconFilename: "{#AppIcon}"; AppUserModelID: "PDFStudio.Desktop"; Tasks: desktopicon; Check: not IsTestInstall
 
 [Run]

@@ -11,29 +11,44 @@ from .storage import app_root
 
 
 def choose_save(name: str, folder=""):
+    return _dialog_request({"kind": "save", "name": name, "folder": folder})
+
+
+def choose_folder(folder=""):
+    return _dialog_request({"kind": "folder", "folder": folder})
+
+
+def _dialog_request(payload):
     command = [sys.executable, "--dialog"] if getattr(sys, "frozen", False) else [sys.executable, str(app_root() / "run.py"), "--dialog"]
     # File-based IPC also works in a windowed EXE, where stdin/stdout are None.
     with tempfile.TemporaryDirectory(prefix="pdfstudio-dialog-") as temporary:
         request_file, result_file = Path(temporary) / "request.json", Path(temporary) / "result.json"
-        request_file.write_text(json.dumps({"name": name, "folder": folder}), encoding="utf-8")
+        request_file.write_text(json.dumps(payload), encoding="utf-8")
         result = subprocess.run(command + [str(request_file), str(result_file)], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode or not result_file.is_file():
+            if payload["kind"] == "folder":
+                raise ValueError("The native folder picker could not open.")
             raise ValueError("The native Save As dialog could not open. Use Download instead.")
         return json.loads(result_file.read_text(encoding="utf-8")).get("path")
 
 
 def dialog_main():
     payload = json.loads(Path(sys.argv[-2]).read_text(encoding="utf-8"))
-    extension = Path(payload["name"]).suffix or ".pdf"
+    pick_folder = payload.get("kind") == "folder"
+    name = payload.get("name", "")
+    extension = Path(name).suffix or ".pdf"
     if sys.platform == "win32":
-        value = windows_save(payload["name"], payload.get("folder", ""), extension)
+        value = windows_save(name, payload.get("folder", ""), extension, pick_folder=pick_folder)
     else:
         import tkinter as tk
         from tkinter import filedialog
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        value = filedialog.asksaveasfilename(title="PDF Studio - Save a copy", initialfile=payload["name"], initialdir=payload.get("folder") or None, defaultextension=extension, filetypes=[(extension.upper().lstrip(".") + " files", "*" + extension), ("All files", "*.*")], parent=root)
+        if pick_folder:
+            value = filedialog.askdirectory(title="Choose a folder for PDF Studio", initialdir=payload.get("folder") or None, mustexist=True, parent=root)
+        else:
+            value = filedialog.asksaveasfilename(title="PDF Studio - Save a copy", initialfile=payload["name"], initialdir=payload.get("folder") or None, defaultextension=extension, filetypes=[(extension.upper().lstrip(".") + " files", "*" + extension), ("All files", "*.*")], parent=root)
         root.destroy()
     Path(sys.argv[-1]).write_text(json.dumps({"path": value or None}, ensure_ascii=False), encoding="utf-8")
 
@@ -44,6 +59,9 @@ class WindowsSaveDialog:
     ABI: Microsoft win32metadata ShObjIdl_core.h, IFileSaveDialogVtbl.
     No legacy GetSaveFileName fallback, and no additional GUI runtime.
     """
+    class_id = "C0B4E2F3-BA21-4773-8DBA-335EC946EB8B"
+    interface_id = "84BCCD23-5FDE-4CDB-AEA4-AF64B83D78AB"
+
     def __init__(self):
         import ctypes as c
         from ctypes import wintypes as w
@@ -82,8 +100,8 @@ class WindowsSaveDialog:
         self.check(self.ole.CoInitializeEx(None, 2))  # COINIT_APARTMENTTHREADED
         self.initialized = True
         try:
-            clsid = self.guid("C0B4E2F3-BA21-4773-8DBA-335EC946EB8B")
-            iid = self.guid("84BCCD23-5FDE-4CDB-AEA4-AF64B83D78AB")
+            clsid = self.guid(self.class_id)
+            iid = self.guid(self.interface_id)
             self.check(self.ole.CoCreateInstance(clsid, None, 1, iid, c.byref(self.pointer)))
             return self
         except Exception:
@@ -102,6 +120,10 @@ class WindowsSaveDialog:
         self.check(self.call(self.pointer, 15, [w.LPCWSTR], name))
         self.check(self.call(self.pointer, 17, [w.LPCWSTR], "PDF Studio - Save As"))
         self.check(self.call(self.pointer, 22, [w.LPCWSTR], extension.lstrip(".")))
+        self.set_folder(folder)
+
+    def set_folder(self, folder):
+        c = self.c
         if folder:
             item = c.c_void_p()
             iid = self.guid("43826D1E-E718-42EE-BC55-A1E261C37BFE")
@@ -137,7 +159,19 @@ class WindowsSaveDialog:
             self.initialized = False
 
 
-def windows_save(name: str, folder: str, extension: str):
+class WindowsFolderDialog(WindowsSaveDialog):
+    """IFileOpenDialog configured to select a filesystem directory."""
+    class_id = "DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7"
+    interface_id = "D57C7288-D4AD-4768-BE02-9D969532D960"
+
+    def configure(self, name, folder, extension):
+        # PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST | NOCHANGEDIR | DONTADDTORECENT
+        self.check(self.call(self.pointer, 9, [self.w.DWORD], 0x20 | 0x40 | 0x800 | 0x8 | 0x2000000))
+        self.check(self.call(self.pointer, 17, [self.w.LPCWSTR], "Choose a folder for PDF Studio"))
+        self.set_folder(folder)
+
+
+def windows_save(name: str, folder: str, extension: str, *, pick_folder=False):
     import ctypes as c
     import os
     from ctypes import wintypes as w
@@ -178,7 +212,8 @@ def windows_save(name: str, folder: str, extension: str):
     try:
         from .windows_integration import window_icons
         icons = window_icons(user, owner, app_root() / "web/dist/branding/pdfstudio.ico")
-        with WindowsSaveDialog() as dialog:
+        dialog_type = WindowsFolderDialog if pick_folder else WindowsSaveDialog
+        with dialog_type() as dialog:
             dialog.configure(name, folder, extension)
             return dialog.show(owner)
     finally:

@@ -80,6 +80,9 @@ class NativeWindow:
     def choose_files(self):
         return self.runtime.call(self.id, 'choose-files', timeout=None)
 
+    def choose_folder(self, folder):
+        return self.runtime.call(self.id, 'choose-folder', folder=folder, timeout=None)
+
     def choose_save(self, name, folder):
         return self.runtime.call(self.id, 'choose-save', name=name, folder=folder, timeout=None)
 

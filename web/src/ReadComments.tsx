@@ -159,32 +159,43 @@ async function prepareCommentImage(file:File){
  }finally{bitmap.close();}
 }
 
-export function CommentComposer({c}:{c:CommentsController}){
+export function CommentComposer({c,onPastedImages}:{c:CommentsController;onPastedImages?:(files:File[])=>void}){
  const [text,setText]=useState(''),[color,setColor]=useState(c.color);const [images,setImages]=useState<string[]>([]),[imageError,setImageError]=useState(''),[preparing,setPreparing]=useState(false);
- const request=useRef(0);
+ const queue=useRef({tail:Promise.resolve(),count:0,pending:0});
  useEffect(()=>{
   setText(c.draft?.text||'');setColor(c.draft?.color||c.color);setImages(c.draft?.images||[]);
   setImageError('');setPreparing(false);
-  return ()=>{request.current++;};
+  queue.current.count=c.draft?.images?.length||0;
+  return ()=>{queue.current={tail:Promise.resolve(),count:0,pending:0};};
  },[c.draft]);
  if(!c.draft)return null;
- const attach=async(files:File[])=>{
-  if(!files.length||c.busy||preparing)return;
-  if(files.length+images.length>MAX_COMMENT_IMAGES){
+ const attach=async(files:File[],pasted=false)=>{
+  if(!files.length||c.busy)return;
+  const batch=queue.current;
+  if(files.length+batch.count>MAX_COMMENT_IMAGES){
    setImageError('Attach at most five pictures per comment. Remove a picture to make room.');
    return;
   }
-  const id=++request.current;
+  batch.count+=files.length;batch.pending++;
   setImageError('');setPreparing(true);
-  try{
-   const prepared:string[]=[];
-   for(const file of files)prepared.push(await prepareCommentImage(file));
-   if(id===request.current)setImages(current=>[...current,...prepared]);
-  }catch(error){if(id===request.current)setImageError((error as Error).message||'Image could not be opened.');}
-  finally{if(id===request.current)setPreparing(false);}
+  batch.tail=batch.tail.then(async()=>{
+   if(batch!==queue.current)return;
+   try{
+    const prepared:string[]=[];
+    for(const file of files)prepared.push(await prepareCommentImage(file));
+    if(batch===queue.current){setImages(current=>[...current,...prepared]);if(pasted)onPastedImages?.(files);}
+   }catch(error){
+    batch.count-=files.length;
+    if(batch===queue.current)setImageError((error as Error).message||'Image could not be opened.');
+   }finally{
+    batch.pending--;
+    if(batch===queue.current&&!batch.pending)setPreparing(false);
+   }
+  });
+  await batch.tail;
  };
  return <Dialog title={c.draft.id?'Edit comment':'Add comment'} onClose={()=>{if(!c.busy)c.setDraft(null);}}><form onSubmit={e=>{e.preventDefault();if(!preparing)void c.saveDraft(text,color,images);}}
- onPaste={e=>{const files=clipboardImages(e.clipboardData);if(files.length){e.preventDefault();void attach(files);}}}
+ onPaste={e=>{const files=clipboardImages(e.clipboardData);if(files.length){e.preventDefault();void attach(files,true);}}}
  onDragEnter={e=>e.stopPropagation()} onDragLeave={e=>e.stopPropagation()}
  onDragOver={e=>{if(e.dataTransfer.types.includes('Files')){e.preventDefault();e.stopPropagation();}}}
  onDrop={e=>{e.preventDefault();e.stopPropagation();void attach(Array.from(e.dataTransfer.files));}}><p className="muted">{c.draft.quote||'Horizontal highlight'} / Page {c.draft.page}</p><label className="field"><span>Your comment</span><textarea autoFocus required maxLength={10000} value={text} onChange={e=>setText(e.target.value)} rows={5}/></label>
@@ -198,7 +209,7 @@ export function CommentComposer({c}:{c:CommentsController}){
   {!!images.length&&<div className="read-image-gallery">{images.map((image,index)=><div className="read-image-draft" key={index}>
    <img src={'data:image/jpeg;base64,'+image} alt={`Attached image ${index+1}`}/>
    <button type="button" className="icon" aria-label={`Remove image ${index+1}`} title="Remove image" disabled={c.busy||preparing}
-    onClick={()=>{setImages(current=>current.filter((_,i)=>i!==index));setImageError('');}}><X size={14}/></button>
+    onClick={()=>{queue.current.count--;setImages(current=>current.filter((_,i)=>i!==index));setImageError('');}}><X size={14}/></button>
   </div>)}</div>}
 
  </div>

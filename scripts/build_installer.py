@@ -93,7 +93,9 @@ def main():
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     installer.with_suffix('.exe.sha256').write_text(digest + '  ' + installer.name + '\n', encoding='ascii')
     print('Installer:', installer)
-    print('Distribute only this EXE. The checksum file is optional.')
+    from release_feed import publish
+    publish(output, __version__)
+    print('Published the signed stable catalog alongside the installer.')
 
 
 if __name__ == '__main__':

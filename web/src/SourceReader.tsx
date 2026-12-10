@@ -11,7 +11,7 @@ import type {Doc} from './types';
 export type PageLayout={paper:string;orientation:string;fontSize:number;wrap:boolean};
 export type SourceDraft={content:string;options:PageLayout};
 type SourceContent={text:string;html:string;encoding:string;kind:string;layout:PageLayout;warnings:string[];revision?:number;paged?:boolean;totalChars?:number;offset?:number;jsonContext?:JsonContext;markdownFence?:string};
-type Props={onSavePdf?:()=>void;saveDisabled?:boolean;doc:Doc;draft?:SourceDraft;onDraft:(draft:SourceDraft|undefined)=>void;onPrepare:(draft?:SourceDraft)=>void;preparing:boolean;onError:(message:string)=>void;onFocusChange:(active:boolean)=>void;positions?:{source:TextPosition;preview:TextPosition;view?:string}};
+type Props={onPastedImages?:(files:File[])=>void;onSavePdf?:()=>void;saveDisabled?:boolean;doc:Doc;draft?:SourceDraft;onDraft:(draft:SourceDraft|undefined)=>void;onPrepare:(draft?:SourceDraft)=>void;preparing:boolean;onError:(message:string)=>void;onFocusChange:(active:boolean)=>void;positions?:{source:TextPosition;preview:TextPosition;view?:string}};
 
 function RemoteSections({doc,initial,format,sourceView,position}:{doc:Doc;initial:SourceContent;format:TextFormat;sourceView:boolean;position:TextPosition}){
  const pages=Math.max(1,Math.ceil((initial.totalChars||0)/PAGE_CHARS));
@@ -36,7 +36,7 @@ function RemoteSections({doc,initial,format,sourceView,position}:{doc:Doc;initia
  </SectionSurface></>;
 }
 
-export function SourceReader({doc,draft,onDraft,onPrepare,preparing,onError,onFocusChange,positions,onSavePdf,saveDisabled}:Props){
+export function SourceReader({doc,draft,onDraft,onPrepare,preparing,onError,onFocusChange,positions,onSavePdf,saveDisabled,onPastedImages}:Props){
  const ownPositions=useRef({source:{current:0},preview:{current:0},view:'original'});
  const reading=positions||ownPositions.current;
  const [source,setSource]=useState<SourceContent|null>(null),[view,setView]=useState(reading.view||'original'),[settings,setSettings]=useState(false);
@@ -78,7 +78,7 @@ export function SourceReader({doc,draft,onDraft,onPrepare,preparing,onError,onFo
   const raw=view==='source'||source.kind==='text'&&!formatted;
   const position=raw?reading.source:reading.preview;
   if(editing&&current)return <TextSourceEditor text={current.content} format={format} position={reading.source} onChange={content=>change({content})} autoFocus disabled={preparing} label="Working text copy"/>;
-  if(view==='pdf'&&doc.pages.length)return <Reader key={doc.id+'-'+doc.revision} doc={doc} onSavePdf={onSavePdf} saveDisabled={saveDisabled} focusAvailable onFocusChange={onFocusChange}/>;
+  if(view==='pdf'&&doc.pages.length)return <Reader key={doc.id+'-'+doc.revision} doc={doc} onPastedImages={onPastedImages} onSavePdf={onSavePdf} saveDisabled={saveDisabled} focusAvailable onFocusChange={onFocusChange}/>;
   if(source.paged&&!draft)return <RemoteSections key={view} doc={doc} initial={source} format={format} sourceView={raw} position={position}/>;
   const text=current?.content??source.text;
   if(source.kind==='html')return <iframe className="source-html" title={doc.name+' original content'} sandbox="" referrerPolicy="no-referrer" srcDoc={source.html}/>;

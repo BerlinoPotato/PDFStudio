@@ -31,8 +31,12 @@ def create_app(data_dir: Path | None = None, *, testing=False):
     app = Flask(__name__, static_folder=None)
     app.config.update(MAX_CONTENT_LENGTH=512 * 1024 * 1024, TESTING=testing)
     workspace = Workspace(data_dir)
+    from .paste_folder import register_paste_folder
+    paste_folder_state = register_paste_folder(app, workspace)
     preferences = app.extensions["preferences"] = Preferences(workspace.data_dir)
     feedback = app.extensions["feedback"] = Feedback(workspace.data_dir, app_root() / "web/dist/feedback-form.json")
+    from .updates import register_updates
+    register_updates(app, workspace.data_dir)
     token = secrets.token_urlsafe(32)
     cookie = "pdfstudio_" + secrets.token_hex(6)
     app.extensions["workspace"] = workspace
@@ -64,7 +68,7 @@ def create_app(data_dir: Path | None = None, *, testing=False):
             # MuPDF operations are serialized; independent HTTP file transfers
             # still use their own streams. MuPDF itself is not thread-safe.
             source_operation = request.endpoint in {"prepare_source", "source_content"}
-            if not request.path.startswith(("/api/import-jobs", "/api/source-jobs", "/api/feedback", "/api/open-files")) and request.path not in {"/api/quit", "/api/save", "/api/text-drafts/save", "/api/text-drafts/markdown", "/api/preferences", "/api/launch", "/api/choose-files", "/api/import-paths"} and not source_operation:
+            if not request.path.startswith(("/api/paste-folder", "/api/import-jobs", "/api/source-jobs", "/api/updates", "/api/feedback", "/api/open-files")) and request.path not in {"/api/quit", "/api/save", "/api/text-drafts/save", "/api/text-drafts/markdown", "/api/preferences", "/api/launch", "/api/choose-files", "/api/import-paths"} and not source_operation:
                 workspace.lock.acquire()
                 g.studio_locked = True
 
@@ -102,7 +106,7 @@ def create_app(data_dir: Path | None = None, *, testing=False):
         return jsonify(ok=True, version=__version__)
 
     def config_data():
-        return dict(reuseWindow=bool(app.extensions.get('activate')), newWindow=bool(app.extensions.get("activate")), launchPending=bool(app.extensions.get("launch_files") or app.extensions.get("window_transfer")), imageAccept=",".join(sorted(IMAGE_EXTENSIONS)), token=token, version=__version__, preferences=preferences.read(), feedback=feedback.read(), maxOpenDocuments=MAX_OPEN_DOCUMENTS, local=True, office=bool(utilities.office_binary()), ocr=(dist / "vendor/ocr/lang/eng.traineddata.gz").exists(), profiles=workspace.profile_list(), documents=[doc.public() for doc in workspace.documents.values()], launchedWithFiles=app.extensions.get("launched_with_files", False), launchErrors=app.extensions.get("launch_errors", []))
+        return dict(pasteFolder=paste_folder_state(), reuseWindow=bool(app.extensions.get('activate')), newWindow=bool(app.extensions.get("activate")), launchPending=bool(app.extensions.get("launch_files") or app.extensions.get("window_transfer")), imageAccept=",".join(sorted(IMAGE_EXTENSIONS)), token=token, version=__version__, preferences=preferences.read(), feedback=feedback.read(), maxOpenDocuments=MAX_OPEN_DOCUMENTS, local=True, office=bool(utilities.office_binary()), ocr=(dist / "vendor/ocr/lang/eng.traineddata.gz").exists(), profiles=workspace.profile_list(), documents=[doc.public() for doc in workspace.documents.values()], launchedWithFiles=app.extensions.get("launched_with_files", False), launchErrors=app.extensions.get("launch_errors", []))
 
     @app.get("/api/config")
     def config():

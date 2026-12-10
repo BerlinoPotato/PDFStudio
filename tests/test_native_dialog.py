@@ -94,3 +94,12 @@ def test_save_window_is_owned_topmost_and_cleanup_runs_on_cancel(monkeypatch, tm
     assert unhooked == [789] and destroyed == [123]
     assert icons == [1016, 1032]
     assert messages == [(123, 0x80, 0, 1016), (123, 0x80, 1, 1032)]
+
+
+def test_native_browser_folder_picker_uses_real_folder_only_dialog(tmp_path):
+    with dialogs.WindowsFolderDialog() as dialog:
+        dialog.configure("", str(tmp_path), "")
+        options = dialog.w.DWORD()
+        dialog.check(dialog.call(dialog.pointer, 10, [ctypes.POINTER(dialog.w.DWORD)], ctypes.byref(options)))
+        assert options.value & 0x20  # FOS_PICKFOLDERS
+        assert options.value & 0x40  # FOS_FORCEFILESYSTEM
