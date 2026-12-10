@@ -836,6 +836,29 @@ async function closeAllDisabled(f){
 }
 const notificationDoc=id=>({id,name:id+'.pdf',pages:[1,2,3].map(number=>({number,width:600,height:800,rotation:0})),size:100,kind:'pdf'});
 
+test('Reader controls stay collapsed across PDF tabs while page, zoom and search remain usable',async()=>{
+ const f=await notificationAppFixture([notificationDoc('first'),notificationDoc('second')],async()=>({}));
+ const check=()=>f.container.querySelector('.file-strip input[aria-controls="pdf-reading-actions"]');
+ const actions=()=>f.container.querySelector('#pdf-reading-actions');
+ const choose=name=>act(async()=>f.container.querySelector('[role="tab"][aria-label="'+name+'"]').click());
+ try{
+  await choose('first.pdf');
+  assert.ok(check(),'reader checkbox available for a PDF');assert.equal(check().checked,true);
+  await act(async()=>f.container.querySelector('[aria-label="Next page"]').click());
+  const zoom=f.container.querySelector('[aria-label="Zoom"]');
+  await act(async()=>{zoom.value='150%';zoom.dispatchEvent(new window.Event('change',{bubbles:true}));});
+  const canvas=f.container.querySelector('canvas');
+  await act(async()=>check().click());
+  assert.equal(actions().hidden,true);assert.ok(f.container.querySelector('canvas')===canvas,'the active page stayed mounted');
+  await act(async()=>f.container.querySelector('.reader-pages').dispatchEvent(new window.KeyboardEvent('keydown',{key:'f',ctrlKey:true,bubbles:true,cancelable:true})));
+  assert.equal(f.container.querySelector('.reader-search').hidden,false);
+  await choose('second.pdf');assert.equal(actions().hidden,true);
+  await choose('first.pdf');await act(async()=>check().click());
+  assert.equal(actions().hidden,false);assert.equal(f.container.querySelector('[aria-label="Page number"]').value,'2');assert.equal(f.container.querySelector('[aria-label="Zoom"]').value,'150%');
+  await act(async()=>f.button('Organize').click());assert.ok(!check());
+ }finally{await f.dispose();}
+});
+
 test('quit reminder is remembered only when quitting and is loaded on the next launch',async()=>{
  const preferences={confirmQuit:true,confirmCloseDocument:true,confirmRefreshPdf:true},requests=[];
  const handle=async(path,body)=>{requests.push({path,body});if(path==='/preferences'){Object.assign(preferences,body);return {...preferences};}return {};};
@@ -1968,5 +1991,46 @@ test('SharePoint settings check without a local folder and clear the offer after
   await act(async()=>{source.value='local';source.dispatchEvent(new window.Event('change',{bubbles:true}));});
   assert.doesNotMatch(panel.textContent,/Install update|Installation canceled/);
   assert.equal(f.button('Check for updates').disabled,true);
+ }finally{await f.dispose();}
+});
+
+test('reordering a tab by pointer or keyboard keeps the active file and Files picker in sync',async()=>{
+ const f=await notificationAppFixture([notificationDoc('a'),notificationDoc('b'),notificationDoc('c')],async()=>({}));
+ try{
+  const row=f.container.querySelector('[role=tablist]');
+  const tabs=()=>Array.from(row.querySelectorAll('[role=tab]'));
+  const ids=()=>tabs().map(t=>t.dataset.documentId);
+  const active=()=>row.querySelector('[aria-selected=true]').dataset.documentId;
+  const original=ids(),selected=active();
+  const source=tabs().find(t=>t.dataset.documentId!==selected&&t!==tabs().at(-1));
+  await act(async()=>source.dispatchEvent(new window.KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true})));
+  const move=f.button('Move right');assert.ok(move,'Move right in tab context menu');
+  await act(async()=>move.click());
+  const expected=[...original],at=expected.indexOf(source.dataset.documentId);
+  [expected[at],expected[at+1]]=[expected[at+1],expected[at]];
+  assert.deepEqual(ids(),expected);assert.equal(active(),selected);
+  const moving=tabs().at(-1);
+  row.getBoundingClientRect=()=>({left:0,right:300,top:0,bottom:35});
+  tabs().forEach((tab,i)=>{tab.getBoundingClientRect=()=>({left:i*100,right:(i+1)*100,top:0,bottom:35,width:100});});
+  moving.setPointerCapture=()=>{};moving.hasPointerCapture=()=>false;
+  async function pointer(type,x){
+   const event=new window.MouseEvent(type,{bubbles:true,clientX:x,clientY:15});
+   Object.defineProperties(event,{pointerId:{value:1},pointerType:{value:'mouse'}});
+   await act(async()=>moving.dispatchEvent(event));
+  }
+  await pointer('pointerdown',250);await pointer('pointermove',30);await pointer('pointerup',30);
+  await act(async()=>moving.click());expected.unshift(expected.pop());
+  assert.deepEqual(ids(),expected);assert.equal(active(),selected);
+  await act(async()=>f.container.querySelector('[aria-label="Files"]').click());
+  assert.deepEqual(Array.from(f.container.querySelectorAll('[role=menuitemradio]'),b=>b.textContent.trim()),tabs().map(t=>t.title));
+  await act(async()=>document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+  await act(async()=>f.button('Paste text').click());
+  const draft=tabs()[0];
+  assert.equal(draft.title,'Pasted text');assert.deepEqual(ids().slice(1),expected);
+  await act(async()=>draft.dispatchEvent(new window.KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true})));
+  assert.equal(f.button('Move left').disabled,true);
+  await act(async()=>f.button('Move right').click());
+  assert.equal(ids()[1],draft.dataset.documentId);assert.equal(active(),draft.dataset.documentId);
+  assert.ok(f.container.querySelector('textarea[aria-label="Pasted text source"]'));
  }finally{await f.dispose();}
 });

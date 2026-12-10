@@ -21,8 +21,10 @@ if missing_modules:
     raise SystemExit("Desktop build dependencies are missing from this Python environment: " + ", ".join(missing_modules) + ". Install requirements-dev.txt or use the prepared desktop build environment.")
 bundle = args.output_dir.resolve() / "PDFStudio"
 subprocess.run([sys.executable, str(root / "scripts/build_native_host.py")], cwd=root, check=True)
-required = [root / "web/dist/index.html", root / "web/dist/branding/pdfstudio.ico", root / "vendor/fonts/Sarabun-Regular.ttf", root / "vendor/libreoffice/program/soffice.com", root / "web/dist/vendor/ocr/lang/eng.traineddata.gz", root / "web/dist/vendor/ocr/lang/tha.traineddata.gz", root / "vendor/prerequisites/webview2.json"]
-missing = [str(p.relative_to(root)) for p in required if not p.exists()]
+runtime_vendor = args.reuse_runtime_from / "_internal/vendor" if args.reuse_runtime_from else root / "vendor"
+runtime_source = runtime_vendor / "libreoffice"
+required = [root / "web/dist/index.html", root / "web/dist/branding/pdfstudio.ico", runtime_vendor / "fonts/Sarabun-Regular.ttf", runtime_source / "program/soffice.com", root / "web/dist/vendor/ocr/lang/eng.traineddata.gz", root / "web/dist/vendor/ocr/lang/tha.traineddata.gz", root / "vendor/prerequisites/webview2.json"]
+missing = [str(p) for p in required if not p.exists()]
 if missing:
     raise SystemExit("Prepare the UI and offline assets first. Missing: " + ", ".join(missing))
 command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed", "--name", "PDFStudio", "--collect-all", "pymupdf"]
@@ -66,7 +68,6 @@ if args.reuse_runtime_from:
 
     for name in ("fonts",):
         shutil.copytree(args.reuse_runtime_from / "_internal/vendor" / name, bundle / "_internal/vendor" / name, copy_function=link_or_copy)
-runtime_source = (args.reuse_runtime_from / "_internal/vendor/libreoffice") if args.reuse_runtime_from else root / "vendor/libreoffice"
 runtime_report = copy_runtime(runtime_source, bundle / "_internal/vendor/libreoffice")
 (bundle / "_internal/vendor/runtime-payload.json").write_text(json.dumps(runtime_report, indent=2), encoding="utf-8")
 print("Office runtime payload:", runtime_report)

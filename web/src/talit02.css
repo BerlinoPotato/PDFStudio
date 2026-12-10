@@ -1,5 +1,7 @@
 :root {
   --background: #F2F4F8;
+  --reader-surround: #bdc9d6;
+  --reader-hint: #334b63;
   --foreground: #202936;
   --card: #fcfdfd;
   --card-foreground: #202936;
@@ -39,6 +41,8 @@
 }
 .dark, [data-theme="dark"] {
   --background: #242a31;
+  --reader-surround: #19232f;
+  --reader-hint: #bdc8d4;
   --foreground: #f4f5f7;
   --card: #343940;
   --card-foreground: #f4f5f7;

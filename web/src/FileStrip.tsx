@@ -15,10 +15,12 @@ export type FileTab = {
 type FileStripProps = {
   items: FileTab[];
   activeId: string | undefined;
+  onMove?: (id: string, target: string, after: boolean) => void;
   onAdd: () => void;
   addDisabled?: boolean;
   onCloseAll: () => void;
   closeAllDisabled: boolean;
+  readerControls?: {visible:boolean; onChange:(visible:boolean)=>void};
   onMenuChange?: (open: boolean) => void;
 };
 
@@ -43,7 +45,7 @@ function numberCopies(items: FileTab[], previous: Map<string, Copy>) {
   return copies;
 }
 
-export function FileStrip({items, activeId, onAdd, addDisabled, onCloseAll, closeAllDisabled, onMenuChange}: FileStripProps) {
+export function FileStrip({onMove, items, activeId, onAdd, addDisabled, onCloseAll, readerControls, closeAllDisabled, onMenuChange}: FileStripProps) {
   const list = useRef<HTMLDivElement>(null);
   const pickerButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
@@ -115,6 +117,16 @@ export function FileStrip({items, activeId, onAdd, addDisabled, onCloseAll, clos
     event.stopPropagation();
     if (items[next]) select(items[next]);
   }
+  const targetIndex = items.findIndex(item => item.id === targetId);
+  const fileActions = target ? [...target.actions] : [];
+  if (onMove && target && items.length > 1) {
+    fileActions.push(
+      {label: 'Move left', groupStart: true, disabled: targetIndex === 0,
+        run: () => onMove(target.id, items[targetIndex - 1].id, false)},
+      {label: 'Move right', disabled: targetIndex === items.length - 1,
+        run: () => onMove(target.id, items[targetIndex + 1].id, true)},
+    );
+  }
   const picker: MenuAction[] = [
     ...items.map(item => ({label: fullName(item), checked: activeId === item.id, run: () => select(item)})),
     {label: 'Close selected', groupStart: items.length > 0, disabled: !selected?.onClose, run: selected?.onClose},
@@ -125,17 +137,20 @@ export function FileStrip({items, activeId, onAdd, addDisabled, onCloseAll, clos
       {items.map((item, index) => <Tab key={item.id} item={item} title={fullName(item)}
         number={copies.get(item.id)!.number} selected={item.id === activeId}
         tabIndex={item.id === (selected?.id ?? items[0]?.id) ? 0 : -1}
-        onFocusedRemoval={markFocusedRemoval} onContextMenu={menu.context} onKeyDown={event => key(event, index)}/>)}
+        onMove={onMove} onFocusedRemoval={markFocusedRemoval} onContextMenu={menu.context} onKeyDown={event => key(event, index)}/>)}
     </div>
+    {readerControls && <label className="reader-controls-toggle"><input type="checkbox" aria-controls="pdf-reading-actions"
+      checked={readerControls.visible} onChange={event => readerControls.onChange(event.target.checked)}/>Reader controls</label>}
     <button className="file-strip-add" aria-label="New text draft" title="New text draft" disabled={addDisabled} onClick={onAdd}><Plus size={17}/></button>
     <button ref={pickerButton} className="file-strip-picker" aria-label="Files" aria-haspopup="menu" aria-expanded={menu.open && !targetId}
       aria-controls={menu.open && !targetId ? menu.id : undefined} onClick={menu.button}>Files <ChevronDown size={13}/></button>
-    <ActionMenu menu={menu} items={targetId ? target?.actions ?? [] : picker} label={targetId ? 'File actions' : 'Files'}/>
+    <ActionMenu menu={menu} items={targetId ? fileActions : picker} label={targetId ? 'File actions' : 'Files'}/>
   </div>;
 }
 
-function Tab({item, title, number, selected, tabIndex, onFocusedRemoval, onContextMenu, onKeyDown}: {
+function Tab({onMove, item, title, number, selected, tabIndex, onFocusedRemoval, onContextMenu, onKeyDown}: {
   item: FileTab; title: string; number: number; selected: boolean; tabIndex: number;
+  onMove: FileStripProps['onMove'];
   onFocusedRemoval: () => void;
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
@@ -159,14 +174,45 @@ function Tab({item, title, number, selected, tabIndex, onFocusedRemoval, onConte
     element.style.setProperty('--file-name-duration', Math.max(1.5, distance / 45) + 's');
     element.toggleAttribute('data-clipped', distance > 1);
   }
+  const pointer = useRef({x: 0, y: 0});
+  const [destination, setDestination] = useState('');
+  function dropTarget(x: number, y: number) {
+    const row = button.current?.parentElement;
+    if (!row || !onMove) return;
+    const area = row.getBoundingClientRect();
+    if (x < area.left || x >= area.right || y < area.top || y >= area.bottom) return;
+    const tabs = Array.from(row.querySelectorAll<HTMLButtonElement>('[role=tab]'));
+    if (!tabs.length) return;
+    // Hit-test by the right edge to include the gap before each tab.
+    const target = tabs.find(tab => x < tab.getBoundingClientRect().right) ?? tabs[tabs.length - 1];
+    const rect = target.getBoundingClientRect();
+    if (target !== button.current) return {id: target.dataset.documentId!, name: target.title, after: x >= (rect.left + rect.right) / 2};
+  }
+  function describeDrop(x: number, y: number) {
+    const target = dropTarget(x, y);
+    setDestination(target ? 'Move ' + (target.after ? 'after ' : 'before ') + target.name : '');
+  }
+  useEffect(() => {
+    if (!dragging || !onMove) return;
+    const row = button.current?.parentElement;
+    if (!row || row.scrollWidth <= row.clientWidth) return;
+    const timer = window.setInterval(() => {
+      const area = row.getBoundingClientRect(), {x, y} = pointer.current;
+      if (y < area.top || y >= area.bottom || x < area.left || x >= area.right) return;
+      const delta = x < area.left + 24 ? -12 : x > area.right - 24 ? 12 : 0;
+      if (delta) { row.scrollLeft += delta; describeDrop(x, y); }
+    }, 32);
+    return () => window.clearInterval(timer);
+  }, [dragging, onMove]);
   function cancelDrag() {
     const current = gesture.current;
     gesture.current = null;
     if (current && button.current?.hasPointerCapture(current.id)) button.current.releasePointerCapture(current.id);
     setDragging(false);
+    setDestination('');
   }
   useEffect(() => {
-    if (!item.onDragOut) return;
+    if (!item.onDragOut && !onMove) return;
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape' && gesture.current) {
         event.preventDefault();
@@ -176,7 +222,7 @@ function Tab({item, title, number, selected, tabIndex, onFocusedRemoval, onConte
     };
     window.addEventListener('keydown', escape, true);
     return () => window.removeEventListener('keydown', escape, true);
-  }, [item.onDragOut]);
+  }, [item.onDragOut, onMove]);
   return <>
     <button ref={button} className="source-select file-strip-tab" data-document-id={item.id} id={'file-tab-' + item.id}
       role="tab" aria-selected={selected} aria-controls="file-workspace" aria-haspopup="menu" aria-label={title}
@@ -185,14 +231,16 @@ function Tab({item, title, number, selected, tabIndex, onFocusedRemoval, onConte
       onClick={() => {if (!suppressClick.current) item.onSelect(); suppressClick.current = false;}}
       onPointerDown={event => {
         suppressClick.current = false;
-        if (event.button !== 0 || event.pointerType === 'touch' || !item.onDragOut) return;
+        if (event.button !== 0 || event.pointerType === 'touch' || (!onMove && !item.onDragOut)) return;
         gesture.current = {id: event.pointerId, x: event.clientX, y: event.clientY, moved: false};
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
         const current = gesture.current;
-        if (current?.id === event.pointerId && Math.hypot(event.clientX-current.x, event.clientY-current.y) > 8) {
+        if (current?.id === event.pointerId && (current.moved || Math.hypot(event.clientX-current.x, event.clientY-current.y) > 8)) {
           current.moved = true;
+          pointer.current = {x: event.clientX, y: event.clientY};
+          describeDrop(event.clientX, event.clientY);
           setDragging(true);
         }
       }}
@@ -201,12 +249,15 @@ function Tab({item, title, number, selected, tabIndex, onFocusedRemoval, onConte
         if (!current || current.id !== event.pointerId) return;
         suppressClick.current = current.moved;
         cancelDrag();
-        if (current.moved && (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight)) item.onDragOut?.();
+        if (!current.moved) return;
+        const target = dropTarget(event.clientX, event.clientY);
+        if (target) onMove?.(item.id, target.id, target.after);
+        else if (event.clientX < 0 || event.clientY < 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight) item.onDragOut?.();
       }}
       onPointerCancel={() => {suppressClick.current = true; cancelDrag();}} onLostPointerCapture={cancelDrag}>
       <span className="file-name-clip" ref={clip}><span className="file-name">{item.name}</span></span>
       {number > 1 && <span className="file-copy-number">({number})</span>}
     </button>
-    {dragging && <span className="file-drag-hint" role="status">Release outside to open in a new window · Esc to cancel</span>}
+    {dragging && <span className="file-drag-hint" role="status"> {destination || (item.onDragOut ? 'Drag to reorder or release outside to open in a new window' : 'Drag onto a file title to reorder')} &middot; Esc to cancel</span>}
   </>;
 }
