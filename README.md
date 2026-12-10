@@ -208,12 +208,17 @@ Original source files are preserved, and PDF output is written only through Save
 Native text/HTML use scrolling; PDF previews support the PDF page navigation controls.
 Single-file conversion uses **Save as PDF** in Read and does not require a merge.
 
-The newest attachment goes to the top of **Open files** and opens in **Read**
-with keyboard focus on its row. For a batch, the last successfully opened
-attachment in the supplied order is first. Selecting an older item keeps the
-attachment order. The Organize board keeps its own page and file arrangement.
+Open documents share one row of filename tabs below the workflow bar. The newest
+attachment is first and opens in **Read**. For a batch, the last successfully
+opened file is first. Switching tabs preserves this order. The Organize board
+keeps its own arrangement.
 
-**Close all files** clears the current window's file list, including pasted
+Hover over a clipped filename to see the rest, or open **Files** for full names.
+Repeated names have copy numbers. Use Left and Right to switch tabs. Right-click
+a tab or press Shift+F10 for that file's actions. On a touch screen, use **Files**
+and **Close selected**.
+
+**Files ? Close all files** clears the current window's file list, including pasted
 drafts and HTML documents. If there is unsaved work, one prompt identifies the
 affected items. **Keep files open** preserves the whole list so you can save
 them. Confirming discard closes the files and leaves the window ready for a new

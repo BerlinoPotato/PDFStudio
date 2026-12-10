@@ -308,6 +308,13 @@ internal static class WindowHost
                     Browser.CoreWebView2.PostWebMessageAsJson(Json.Serialize(state));
             });
             Controls.Add(workspace);
+            // Isolated document WebViews reject external drops. Windows then looks
+            // up the HWND ancestry for the first registered drop target (this form).
+            AllowDrop = true;
+            DragEnter += (sender,args) => {
+                args.Effect = CanDrop(args) ? DragDropEffects.Copy : DragDropEffects.None;
+            };
+            DragDrop += ReceiveShellDrop;
             quitApprovalTimer.Tick += (s,e) => {
                 quitApprovalTimer.Stop();
                 quitApprovalUntil=DateTime.MinValue;
@@ -333,6 +340,33 @@ internal static class WindowHost
                 if (Windows.Count == 0) Context.ExitThread();
             };
         }
+        bool CanDrop(DragEventArgs args)
+        {
+            return Enabled && !Parked && workspace.Enabled && Browser.CoreWebView2 != null &&
+                IsStudioPage(Browser.CoreWebView2.Source) && (args.AllowedEffect & DragDropEffects.Copy) != 0 &&
+                args.Data != null && args.Data.GetDataPresent(DataFormats.FileDrop, false);
+        }
+
+        void ReceiveShellDrop(object sender, DragEventArgs args)
+        {
+            if (!CanDrop(args)) return;
+            var core = Browser.CoreWebView2;
+            try {
+                var paths = args.Data.GetData(DataFormats.FileDrop, false) as string[];
+                if (paths == null || paths.Length == 0) return;
+                if (paths.Length > 100) throw new IOException("Drop up to 100 files at a time.");
+                var handles = new List<object>();
+                foreach (string path in paths) {
+                    if (!File.Exists(path)) throw new IOException("Choose existing files to open.");
+                    handles.Add(core.Environment.CreateWebFileSystemFileHandle(path, CoreWebView2FileSystemHandlePermission.ReadOnly));
+                }
+                core.PostWebMessageAsJson(Json.Serialize(new { type="studio-file-drop" }), handles);
+            } catch (Exception error) {
+                if (IsStudioPage(core.Source))
+                    core.PostWebMessageAsJson(Json.Serialize(new { type="studio-file-drop", error=error.Message }));
+            }
+        }
+
         public async Task<bool> DestroyAfterConfirmation()
         {
             if (DateTime.UtcNow > quitApprovalUntil && !await workspace.ConfirmHostClose()) return false;
@@ -406,7 +440,10 @@ internal static class WindowHost
                         string message = args.TryGetWebMessageAsString();
                         if (message.StartsWith("{", StringComparison.Ordinal)) {
                             var data=Json.Deserialize<Dictionary<string,object>>(message);
-                            if (WindowHost.Text(data,"type")=="html-workspace-confirm-quit") {
+                            if (WindowHost.Text(data,"type")=="studio-frame-drop") {
+                                object active;
+                                Browser.AllowExternalDrop = !(data.TryGetValue("active",out active) && active is bool && (bool)active);
+                            } else if (WindowHost.Text(data,"type")=="html-workspace-confirm-quit") {
                                 bool confirmed=false;
                                 try { confirmed=await workspace.ConfirmHostClose(); }
                                 finally {

@@ -1,0 +1,63 @@
+﻿.file-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  flex: none;
+  min-width: 0;
+  padding: 5px 8px 0;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+}
+.file-strip-tabs {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  align-items: flex-end;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.file-strip .file-strip-tab {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: min(180px, 42vw);
+  min-height: 33px;
+  padding: 5px 11px;
+  gap: 5px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 6px 11px 0 0;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.file-strip .file-strip-tab:hover { background: var(--accent); color: var(--foreground); }
+.file-strip .file-strip-tab[aria-selected=true] { background: var(--background); color: var(--primary-ink); }
+.file-name-clip { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.file-name { display: inline-block; }
+.file-strip .file-copy-number { flex: none; font-size: 11px; }
+.file-strip .file-strip-add, .file-strip .file-strip-picker {
+  align-self: center;
+  min-height: 30px;
+  padding: 4px 7px;
+  margin-bottom: 3px;
+  border-radius: 5px;
+  gap: 4px;
+  flex: none;
+  font-size: 13px;
+}
+.file-strip .action-menu button > span:nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
+.file-strip button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+@media (prefers-reduced-motion: no-preference) {
+  .file-strip-tab:is(:hover,:focus-visible) .file-name-clip[data-clipped] {
+    text-overflow: clip;
+  }
+  .file-strip-tab:is(:hover,:focus-visible) .file-name-clip[data-clipped] .file-name {
+    transform: translateX(var(--file-name-travel));
+    transition: transform var(--file-name-duration) linear .65s;
+  }
+}
+@media (forced-colors: active) {
+  .file-strip .file-strip-tab[aria-selected=true] { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+  .file-strip button:focus-visible { outline-color: ButtonText; }
+}

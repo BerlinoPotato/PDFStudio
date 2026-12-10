@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, test} from 'node:test';
-import {readFile, mkdir, writeFile, rm} from 'node:fs/promises';
+import {readFile, mkdir, mkdtemp, writeFile, rm} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {JSDOM} from '../web/node_modules/jsdom/lib/api.js';
@@ -20,8 +20,9 @@ window.HTMLElement.prototype.showPopover=function(){this.setAttribute('data-open
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // Initialize the DOM before React DOM detects supported input/focus events.
 const {createRoot}=await import('../web/node_modules/react-dom/client.js');
-const cache = resolve('web/node_modules/.cache/pdfstudio-ui-check');
-await mkdir(cache, {recursive: true});
+const cacheRoot = resolve('web/node_modules/.cache');
+await mkdir(cacheRoot, {recursive: true});
+const cache = await mkdtemp(resolve(cacheRoot, 'pdfstudio-ui-check-'));
 async function component(name, rewrite = value => value) {
   const source = rewrite(await readFile(`web/src/${name}.tsx`, 'utf8'));
   const compiled = await transformWithOxc(source, `${name}.tsx`, {jsx: {runtime: 'automatic'}});
@@ -72,7 +73,7 @@ const {SourceReader}=await component('SourceReader',source=>rewriteText(source).
 const {FeedbackPanel}=await component('Feedback',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 const {Tools}=await component('Tools',source=>source.replace("from './api'","from './api-test.mjs'").replace("from './ui'","from './ui.mjs'"));
 await writeFile(resolve(cache,'app-stubs.mjs'),`import React from 'react';import {EditorToolbar} from './EditorToolbar.mjs';export {Inspector} from './Inspector.mjs';export const Editor=React.forwardRef((props,ref)=>{globalThis.editorProps=props;return React.createElement(EditorToolbar,{tool:props.tool,onTool:props.onTool,onText(){},onImage(){}});});export const Organize=()=>React.createElement('div',null,'Organize test workspace');export const TemplateControls=()=>null;`);
-await component('FileListItem',source=>source.replace("from './ActionMenu'","from './ActionMenu.mjs'"));
+await component('FileStrip',source=>source.replace("from './ActionMenu'","from './ActionMenu.mjs'").replace("import './FileStrip.css';",''));
 await component('HtmlWorkspacePane',source=>source.replace("from './htmlWorkspace'",`from '${pathToFileURL(resolve('web/src/htmlWorkspace.ts')).href}'`));
 const {default:App}=await component('App',source=>source
  .replace("from './PasteReader'","from './PasteReader.mjs'")
@@ -83,7 +84,7 @@ const {default:App}=await component('App',source=>source
  .replace("from './api'","from './api-test.mjs'")
  .replace("from './ui'","from './ui.mjs'")
  .replace("from './BrandLogo'","from './BrandLogo.mjs'")
- .replace("from './FileListItem'","from './FileListItem.mjs'")
+ .replace("from './FileStrip'","from './FileStrip.mjs'")
  .replace("from './Reader'","from './Reader.mjs'")
  .replace("from './SourceReader'","from './SourceReader.mjs'")
  .replace("from './Tools'","from './Tools.mjs'")
@@ -673,11 +674,11 @@ test('imports reject oversized batches before upload and open accepted files in 
  const drop=files=>{const event=new window.Event('drop',{bubbles:true,cancelable:true});Object.defineProperty(event,'dataTransfer',{value:{files,types:['Files']}});container.querySelector('.studio').dispatchEvent(event);};
  try{
   await act(async()=>root.render(React.createElement(App)));
-  assert.equal(container.querySelectorAll('.source').length,99);assert.equal(container.querySelectorAll('.header-actions .primary').length,1);
+  assert.equal(container.querySelectorAll('.source-select').length,99);assert.equal(container.querySelectorAll('.header-actions .primary').length,1);
   assert.equal(container.querySelector('.source-drop button'),null);assert.equal(container.querySelector('[aria-label="Add more files"]'),null);assert.deepEqual([...container.querySelectorAll('nav button')].map(b=>b.textContent),['Read','Organize','Edit / Fill','Tools']);
   await act(async()=>drop([new File(['pdf'],'a.pdf'),new File(['pdf'],'b.pdf')]));assert.equal(uploads,0);assert.match(container.querySelector('[role=alert]').textContent,/No files in this batch were uploaded/);
   await act(async()=>[...container.querySelectorAll('nav button')].find(b=>b.textContent==='Organize').click());
-  await act(async()=>drop([new File(['pdf'],'a.pdf')]));assert.equal(uploads,1);assert.equal(container.querySelector('nav [aria-current=page]').textContent,'Read');assert.equal(container.querySelectorAll('.source').length,100);
+  await act(async()=>drop([new File(['pdf'],'a.pdf')]));assert.equal(uploads,1);assert.equal(container.querySelector('nav [aria-current=page]').textContent,'Read');assert.equal(container.querySelectorAll('.source-select').length,100);
   await act(async()=>drop([new File(['pdf'],'extra.pdf')]));assert.equal(uploads,1);
   assert.equal(importProblem(0,100,100,false),'');assert.match(importProblem(1,100,100,false),/100/);assert.match(importProblem(1,1,100,true),/already running/);
  }finally{await act(async()=>root.unmount());container.remove();window.HTMLCanvasElement.prototype.getContext=originalContext;}
@@ -812,6 +813,25 @@ async function notificationAppFixture(documents,handle,preferences,launchPending
   async dispose(){await act(async()=>root.unmount());container.remove();window.HTMLCanvasElement.prototype.getContext=context;window.HTMLDialogElement.prototype.showModal=show;window.HTMLDialogElement.prototype.close=close;delete globalThis.studioNativeSave;}
  };
 }
+async function closeFile(f,name){
+ const tab=[...f.container.querySelectorAll('[role=tab]')].find(item=>item.getAttribute('aria-label')===name);
+ assert.ok(tab,'missing tab '+name);
+ await act(async()=>tab.dispatchEvent(new window.MouseEvent('contextmenu',{bubbles:true,cancelable:true})));
+ await act(async()=>f.button('Close file').click());
+}
+async function closeAllItem(f){
+ await act(async()=>f.container.querySelector('[aria-label="Files"]').click());
+ return f.button('Close all files');
+}
+async function closeAllFiles(f){
+ const item=await closeAllItem(f);
+ await act(async()=>item.click());
+}
+async function closeAllDisabled(f){
+ const item=await closeAllItem(f),disabled=item.disabled;
+ await act(async()=>item.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+ return disabled;
+}
 const notificationDoc=id=>({id,name:id+'.pdf',pages:[1,2,3].map(number=>({number,width:600,height:800,rotation:0})),size:100,kind:'pdf'});
 
 test('quit reminder is remembered only when quitting and is loaded on the next launch',async()=>{
@@ -857,11 +877,11 @@ test('discarding document edits has a separate opt-in remembered choice',async()
  const f=await notificationAppFixture([first,second],async(path,body,method)=>{requests.push({path,body,method});if(path==='/preferences'){Object.assign(preferences,body);return {...preferences};}return {};},preferences);
  try{
   await act(async()=>f.button('Edit / Fill').click());await act(async()=>editorProps.onChange([newObject('text',1)],[]));
-  await act(async()=>f.container.querySelector('[aria-label="Close first-dirty.pdf"]').click());
+  await closeFile(f,'first-dirty.pdf');
   assert.ok(f.container.querySelector('dialog[open]'));await act(async()=>f.container.querySelector('dialog input[type=checkbox]').click());
   await act(async()=>f.button('Discard edits & close').click());assert.equal(preferences.confirmCloseDocument,false);assert.equal(preferences.confirmQuit,true);
   await act(async()=>editorProps.onChange([newObject('text',1)],[]));
-  await act(async()=>f.container.querySelector('[aria-label="Close second-dirty.pdf"]').click());
+  await closeFile(f,'second-dirty.pdf');
   assert.equal(f.container.querySelector('dialog[open]'),null);assert.equal(requests.filter(request=>request.method==='DELETE').length,2);
  }finally{await f.dispose();}
 });
@@ -906,8 +926,8 @@ test('cancelling a batch keeps ready files and the current reader without a dial
   if(cancelButton)assert.equal(cancelButton.disabled,true);
   else assert.match(f.container.querySelector('.notification-stack').textContent,/Import cancelled/);
   await act(async()=>new Promise(resolve=>setTimeout(resolve,450)));
-  assert.match(f.container.querySelector('.notification-stack').textContent,/Import cancelled/);assert.ok(f.container.querySelector('.source.active').textContent.includes(ready.name));assert.ok(document.activeElement===f.container.querySelector('.source.active .source-select'));
-  assert.equal(f.container.querySelectorAll('.pending-source').length,0);assert.equal(f.container.querySelectorAll('.source').length,2);assert.equal(f.container.querySelector('dialog[open]'),null);
+  assert.match(f.container.querySelector('.notification-stack').textContent,/Import cancelled/);assert.ok(f.container.querySelector('[role=tab][aria-selected=true]').textContent.includes(ready.name));assert.ok(document.activeElement===f.container.querySelector('[role=tab][aria-selected=true]'));
+  assert.equal(f.container.querySelectorAll('.pending-source').length,0);assert.equal(f.container.querySelectorAll('.source-select').length,2);assert.equal(f.container.querySelector('dialog[open]'),null);
  }finally{await f.dispose();}
 });
 
@@ -944,13 +964,13 @@ test('background imports focus ready files early and defer password decisions',a
   const viewport=f.container.querySelector('.reader-pages'),canvas=f.container.querySelector('canvas'),search=f.container.querySelector('[data-reader-search]');
   viewport.scrollTop=120;viewport.scrollLeft=60;search.focus();
   await act(async()=>f.drop([new File(['pdf'],'added.pdf'),new File(['locked'],'locked.pdf')]));
-  assert.ok(f.container.querySelector('.source.active').textContent.includes(added.name));
-  assert.ok(document.activeElement===f.container.querySelector('.source.active .source-select'));
-  assert.equal(f.container.querySelectorAll('.source:not(.pending-source)').length,2);assert.equal(f.container.querySelectorAll('.pending-source').length,1);
+  assert.ok(f.container.querySelector('[role=tab][aria-selected=true]').textContent.includes(added.name));
+  assert.ok(document.activeElement===f.container.querySelector('[role=tab][aria-selected=true]'));
+  assert.equal(f.container.querySelectorAll('.source-select').length,2);assert.equal(f.container.querySelectorAll('.pending-source').length,1);
   assert.equal(f.container.querySelector('.busy-overlay'),null);assert.equal(f.container.querySelector('dialog[open]'),null);
   await act(async()=>new Promise(resolve=>setTimeout(resolve,460)));
   assert.match(f.container.querySelector('.pending-source').textContent,/Password required/);assert.equal(f.container.querySelector('dialog[open]'),null);
-  assert.ok(document.activeElement===f.container.querySelector('.source.active .source-select'));assert.match(f.container.querySelector('.toast-warning').textContent,/1 file ready · 1 need attention/);
+  assert.ok(document.activeElement===f.container.querySelector('[role=tab][aria-selected=true]'));assert.match(f.container.querySelector('.toast-warning').textContent,/1 file ready · 1 need attention/);
   await act(async()=>f.button('View details').click());assert.match(f.container.querySelector('.toast-details').textContent,/locked.pdf/);
   await act(async()=>f.button('Enter password').click());assert.match(f.container.querySelector('dialog[open]').textContent,/locked.pdf/);
   await act(async()=>f.button('Cancel').click());assert.equal(f.container.querySelector('dialog[open]'),null);assert.ok(f.button('Enter password'));
@@ -968,7 +988,7 @@ test('choosing a workflow during the first import is preserved when the file bec
   await act(async()=>f.button('Tools').click());
   await act(async()=>new Promise(resolve=>setTimeout(resolve,460)));
   assert.equal(f.container.querySelector('nav [aria-current=page]').textContent,'Tools');
-  assert.equal(f.container.querySelectorAll('.source:not(.pending-source)').length,1);
+  assert.equal(f.container.querySelectorAll('.source-select').length,1);
   assert.equal(f.container.querySelector('dialog[open]'),null);
  }finally{await f.dispose();}
 });
@@ -991,11 +1011,11 @@ test('Save a copy goes straight to native Save As and keeps canceled or failed r
 test('clean files close immediately while unsaved edits require a decision',async()=>{
  const f=await notificationAppFixture([notificationDoc('clean'),notificationDoc('edited')],async()=>({ok:true}));
  try{
-  await act(async()=>f.container.querySelector('[aria-label="Close clean.pdf"]').click());
-  assert.equal(f.container.querySelector('dialog[open]'),null);assert.equal(f.container.querySelectorAll('.source').length,1);
+  await closeFile(f,'clean.pdf');
+  assert.equal(f.container.querySelector('dialog[open]'),null);assert.equal(f.container.querySelectorAll('.source-select').length,1);
   await act(async()=>f.button('Edit / Fill').click());
   await act(async()=>editorProps.onChange([newObject('text',1)],[]));
-  await act(async()=>f.container.querySelector('[aria-label="Close edited.pdf"]').click());
+  await closeFile(f,'edited.pdf');
   assert.match(f.container.querySelector('dialog[open]').textContent,/Unsaved edits/);assert.equal(editorProps.objects.length,1);
   await act(async()=>f.button('Keep open').click());assert.equal(editorProps.objects.length,1);
  }finally{await f.dispose();}
@@ -1015,14 +1035,15 @@ test('toast timers pause for keyboard interaction and messages never take focus'
  }finally{await act(async()=>root.unmount());container.remove();}
 });
 
-test('Left and Right turn pages from the document and sidebar while controls and dialogs keep their keys',async()=>{
+test('Left and Right turn pages from the document while file tabs, controls and dialogs keep their keys',async()=>{
  const f=await notificationAppFixture([notificationDoc('keyboard')],async()=>({}));
  const key=(target,name,options={})=>{const event=new window.KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...options});target.dispatchEvent(event);return event.defaultPrevented;};
  const page=()=>f.container.querySelector('.reader-controls input').value;
  try{
   const viewport=f.container.querySelector('.reader-pages');viewport.focus();
   await act(async()=>assert.equal(key(viewport,'ArrowRight'),true));assert.equal(page(),'2');
-  await act(async()=>assert.equal(key(f.container.querySelector('.source-select'),'ArrowRight'),true));assert.equal(page(),'3');
+  await act(async()=>assert.equal(key(f.container.querySelector('.source-select'),'ArrowRight'),true));assert.equal(page(),'2');
+  await act(async()=>key(viewport,'ArrowRight'));assert.equal(page(),'3');
   await act(async()=>assert.equal(key(viewport,'ArrowLeft'),true));assert.equal(page(),'2');
   for(const target of [f.container.querySelector('[data-reader-search]'),f.container.querySelector('[aria-label="Zoom"]')]){
    await act(async()=>assert.equal(key(target,'ArrowRight'),false));assert.equal(page(),'2');
@@ -1056,7 +1077,7 @@ test('HTML opens in its original sandboxed reader and prepares PDF only after a 
   assert.equal(committed,true);assert.ok(f.container.querySelector('.reader-pages'));assert.equal(f.button('Edit / Fill').disabled,false);
   assert.equal(f.container.querySelector('.app-header').textContent.includes('Save as PDF'),false);assert.equal(f.container.querySelector('dialog[open]'),null);
   await act(async()=>f.button('Read original').click());assert.ok(f.container.querySelector('iframe'));
-  await act(async()=>f.button('Close all files').click());
+  await closeAllFiles(f);
   assert.equal(f.container.querySelector('dialog[open]'),null,'Preparing unchanged input is clean');
   assert.ok(calls.some(call=>call.path==='/documents/close-all'));
  }finally{await f.dispose();}
@@ -1088,7 +1109,7 @@ test('text drafts and layout changes persist across views and require a fresh PD
   assert.equal(f.container.querySelector('[aria-label="Working text copy"]').value,'Edited working copy','The selected editable view is restored');
   await act(async()=>f.button('Read text').click());
   assert.match(f.container.querySelector('.source-text').textContent,/Edited working copy/);
-  await act(async()=>f.container.querySelector('[aria-label="Close draft-text.pdf"]').click());assert.match(f.container.querySelector('dialog[open]').textContent,/Unsaved edits/);
+  await closeFile(f,'draft-text.pdf');assert.match(f.container.querySelector('dialog[open]').textContent,/Unsaved edits/);
   await act(async()=>f.button('Keep open').click());
   await act(async()=>f.button('PDF layout').click());
   const orientation=[...f.container.querySelectorAll('.source-layout .field')].find(label=>label.textContent.startsWith('Orientation')).querySelector('select');
@@ -1097,14 +1118,14 @@ test('text drafts and layout changes persist across views and require a fresh PD
   const request=requests.find(call=>call.path.endsWith('/prepare'));assert.equal(request.body.content,'Edited working copy');assert.equal(request.body.options.orientation,'landscape');
   assert.equal(f.container.querySelector('.source-draft-notice'),null);await act(async()=>f.container.querySelector('[aria-label="More reading actions"]').click());assert.equal([...f.container.querySelectorAll('[role=menu] button')].find(b=>b.textContent==='Save as PDF…').disabled,false);assert.ok(f.container.querySelector('.reader-pages'));
   await act(async()=>[...f.container.querySelectorAll('[role=menu] button')].find(b=>b.textContent.startsWith('Save as PDF')).click());
-  const checkUnsaved=async()=>{await act(async()=>f.button('Close all files').click());assert.match(f.container.querySelector('dialog[open]')?.textContent||'',/draft-text.pdf/);await act(async()=>f.button('Keep files open').click());};
+  const checkUnsaved=async()=>{await closeAllFiles(f);assert.match(f.container.querySelector('dialog[open]')?.textContent||'',/draft-text.pdf/);await act(async()=>f.button('Keep files open').click());};
   await checkUnsaved();
   globalThis.studioNativeSave=async()=>{throw Error('destination unavailable');};
   await act(async()=>f.button('Save last result…').click());
   await checkUnsaved();
   globalThis.studioNativeSave=async()=>({cancelled:false,name:'saved.pdf'});
   await act(async()=>f.button('Save last result…').click());
-  await act(async()=>f.button('Close all files').click());
+  await closeAllFiles(f);
   assert.equal(f.container.querySelector('dialog[open]'),null);
   assert.ok(requests.some(request=>request.path==='/documents/close-all'));
  }finally{await f.dispose();}
@@ -1128,7 +1149,7 @@ test('uncertain text gets an optional per-file action and remembered encoding wi
   await act(async()=>f.container.querySelector('.text-fallback-options input[type=checkbox]').click());
   await act(async()=>f.button('Open as text').click());
   assert.equal(options[1].extra.forceText,true);assert.equal(options[1].extra.encoding,'cp874');assert.equal(JSON.parse(localStorage.getItem('pdfstudio.textDefaults'))['.blob'],'cp874');
-  assert.equal(f.container.querySelector('dialog[open]'),null);assert.match(f.container.querySelector('.source.active').textContent,/legacy/);
+  assert.equal(f.container.querySelector('dialog[open]'),null);assert.match(f.container.querySelector('[role=tab][aria-selected=true]').textContent,/legacy/);
   assert.ok([...f.container.querySelectorAll('.toast')].some(toast=>toast.textContent.includes('Opened as text')));
   await act(async()=>f.drop([new File(['more'],'another.blob')]));assert.equal(options[2].extra.textDefaults['.blob'],'cp874');
  }finally{await f.dispose();}
@@ -1259,18 +1280,18 @@ test('Explorer handoff adds to the existing workspace and selects the incoming P
 });
 
 
-test('Files Up/Down select neighbours, keep focus, and stop at list boundaries',async()=>{
+test('File tabs preserve vertical navigation and wrap with horizontal arrows',async()=>{
  const f=await notificationAppFixture([notificationDoc('one'),notificationDoc('two'),notificationDoc('three')],async()=>({}));
  try{
   const buttons=[...f.container.querySelectorAll('.source-select')];
   buttons.forEach(button=>button.scrollIntoView=()=>{});
   buttons[0].focus();
   const key=async value=>act(async()=>document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown',{key:value,bubbles:true,cancelable:true})));
-  await key('ArrowDown');assert.equal(document.activeElement,buttons[1]);assert.equal(buttons[1].getAttribute('aria-pressed'),'true');
-  await key('ArrowDown');await key('ArrowDown');assert.equal(document.activeElement,buttons[2]);
+  await key('ArrowDown');assert.equal(document.activeElement,buttons[1]);assert.equal(buttons[1].getAttribute('aria-selected'),'true');
+  await key('ArrowDown');await key('ArrowDown');assert.equal(document.activeElement,buttons[2]);await key('ArrowRight');assert.equal(document.activeElement,buttons[0]);await key('End');
   await key('ArrowUp');assert.equal(document.activeElement,buttons[1]);
   const search=f.container.querySelector('[data-reader-search]');search.focus();await key('ArrowDown');
-  assert.equal(buttons[1].getAttribute('aria-pressed'),'true');
+  assert.equal(buttons[1].getAttribute('aria-selected'),'true');
  }finally{await f.dispose();}
 });
 
@@ -1356,7 +1377,7 @@ test('pasted text retains source across documents, preview, canceled save and qu
   await act(async()=>f.button('Keep working').click());
   assert.equal(f.container.querySelector('textarea').value,'**Field guide**');
   saved=true;
-  await act(async()=>f.container.querySelector('[aria-label="Close Pasted text"]').click());
+  await closeFile(f,'Pasted text');
   await act(async()=>[...f.container.querySelectorAll('dialog button')].find(b=>b.textContent==='Save as…').click());
   assert.deepEqual(requests.at(-1),{path:'/text-drafts/save',body:{name:'Pasted text.md',text:'**Field guide**'}});
   assert.equal(f.container.querySelectorAll('.source-select').length,1);
@@ -1435,8 +1456,8 @@ test('text tabs create independent drafts from plus and Ctrl+N and preserve the 
   await act(async()=>tabs().find(tab=>tab.textContent==='Pasted text').click());
   editor=f.container.querySelector('textarea');assert.equal(editor.value,'first draft');
   assert.equal(editor.selectionStart,2);assert.equal(editor.selectionEnd,6);
-  await act(async()=>tabs()[0].click());assert.equal(f.container.querySelector('.source-select.active'),null);
-  assert.equal(tabs()[0].getAttribute('aria-selected'),'true');
+  const sourceTab=tabs().find(tab=>tab.textContent==='notes.txt');await act(async()=>sourceTab.click());
+  assert.equal(sourceTab.getAttribute('aria-selected'),'true');
  }finally{await f.dispose();}
 });
 
@@ -1493,10 +1514,10 @@ test('mixed attachment batch puts last success first and focuses it across exist
  try{
   await act(async()=>f.button('Paste text').click());
   await act(async()=>f.drop([new File(['a'],'first-upload.pdf'),new File(['b'],'invalid.bin'),new File(['c'],'last-upload.pdf')]));
-  assert.deepEqual(fileRows().map(row=>row.querySelector('span').firstChild.textContent),[last.name,first.name,'Pasted text',prior.name]);
-  assert.ok(document.activeElement===fileRows()[0]);assert.equal(fileRows()[0].getAttribute('aria-pressed'),'true');
+  assert.deepEqual(fileRows().map(row=>row.getAttribute('aria-label')),[last.name,first.name,'Pasted text',prior.name]);
+  assert.ok(document.activeElement===fileRows()[0]);assert.equal(fileRows()[0].getAttribute('aria-selected'),'true');
   await act(async()=>fileRows()[0].dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true})));
-  assert.ok(document.activeElement===fileRows()[1]);assert.equal(fileRows()[1].getAttribute('aria-pressed'),'true');
+  assert.ok(document.activeElement===fileRows()[1]);assert.equal(fileRows()[1].getAttribute('aria-selected'),'true');
  }finally{await f.dispose();}
 });
 test('Close all files immediately closes a clean window, including an idempotent retry response',async()=>{
@@ -1506,12 +1527,11 @@ test('Close all files immediately closes a clean window, including an idempotent
    calls.push({path,body});return {closed:[]};
  });
  try{
-   const close=f.container.querySelector('aside.sources [aria-label="Close all files"]');
-   assert.ok(close);await act(async()=>close.click());
+   await closeAllFiles(f);
    assert.deepEqual(calls.filter(call=>call.path.includes('close-all')),[{path:'/documents/close-all',body:{ids:['clean']}}]);
    assert.equal(f.container.querySelector('dialog[open]'),null);
    assert.equal(f.container.querySelectorAll('.source-select').length,0);
-   assert.equal(close.disabled,true);
+   assert.equal(await closeAllDisabled(f),true);
  }finally{await f.dispose();}
 });
 test('Close all files names dirty PDFs and pasted drafts once; cancellation and server errors retain them',async()=>{
@@ -1525,17 +1545,16 @@ test('Close all files names dirty PDFs and pasted drafts once; cancellation and 
    await act(async()=>f.button('Paste text').click());
    const field=f.container.querySelector('textarea[aria-label="Pasted text source"]');
    await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(field,'keep these words');field.dispatchEvent(new window.Event('input',{bubbles:true}));});
-   const close=()=>f.container.querySelector('aside.sources [aria-label="Close all files"]');
-   await act(async()=>close().click());
+   await closeAllFiles(f);
    assert.match(f.container.querySelector('dialog[open]').textContent,/composed.pdf/);
    assert.match(f.container.querySelector('dialog[open]').textContent,/Pasted text/);
    await act(async()=>f.button('Keep files open').click());
    assert.equal(calls.length,0);assert.equal(field.value,'keep these words');
-   await act(async()=>close().click());await act(async()=>f.button('Discard changes and close all').click());
+   await closeAllFiles(f);await act(async()=>f.button('Discard changes and close all').click());
    assert.equal(f.container.querySelectorAll('.source-select').length,2);
    assert.match(f.container.textContent,/Import in progress/);
    fail=false;
-   await act(async()=>close().click());await act(async()=>f.button('Discard changes and close all').click());
+   await closeAllFiles(f);await act(async()=>f.button('Discard changes and close all').click());
    assert.equal(f.container.querySelectorAll('.source-select').length,0);
    assert.equal(f.container.querySelector('.toast-error'),null);
  }finally{await f.dispose();}
@@ -1573,11 +1592,11 @@ test('native mixed chooser retains supplied order, repeats after cancel and rele
  });
  try{
   await act(async()=>f.button('Add files').click());
-  assert.equal(f.button('Close all files').disabled,false);
+  assert.equal(await closeAllDisabled(f),false);
   await act(async()=>f.button('Add files').click());
-  assert.equal(calls,2);assert.equal(f.button('Close all files').disabled,false);
+  assert.equal(calls,2);
   const rows=[...f.container.querySelectorAll('.source-select')];assert.deepEqual(rows.map(row=>row.dataset.documentId),['h2',pdf.id,'h1','old']);
-  assert.ok(document.activeElement===rows[0]);assert.ok(f.container.querySelector('.html-workspace-pane'));assert.equal(rows[0].getAttribute('aria-pressed'),'true');
+  assert.ok(document.activeElement===rows[0]);assert.ok(f.container.querySelector('.html-workspace-pane'));assert.equal(rows[0].getAttribute('aria-selected'),'true');assert.equal(await closeAllDisabled(f),false);
  }finally{await f.dispose();bridge.dispose();}
 });
 test('late native drop receipt keeps manual choice while inserting the HTML at its original batch position',async()=>{
@@ -1586,13 +1605,13 @@ test('late native drop receipt keeps manual choice while inserting the HTML at i
  const f=await notificationAppFixture([notificationDoc('old')],async path=>path.startsWith('/import-jobs/')?{done:true,total:1,completed:1,documents:[pdf],files:[{index:0,phase:'ready',documentId:pdf.id}],errors:[]}: {});
  try{
   await act(async()=>f.drop([new File(['pdf'],'sheet.pdf'),new File(['html'],'lesson.html')]));
-  assert.equal(f.button('Close all files').disabled,true);
+  assert.equal(await closeAllDisabled(f),true);
   const old=f.container.querySelector('[data-document-id="old"]');
   await act(async()=>{old.focus();old.click();});
   await act(async()=>{bridge.show([html],html.id);bridge.finish([html.id]);});
   const rows=[...f.container.querySelectorAll('.source-select')];assert.deepEqual(rows.map(row=>row.dataset.documentId),[html.id,pdf.id,'old']);
-  assert.equal(old.getAttribute('aria-pressed'),'true');assert.ok(document.activeElement===old);
-  assert.equal(f.button('Close all files').disabled,false);
+  assert.equal(old.getAttribute('aria-selected'),'true');assert.ok(document.activeElement===old);
+  assert.equal(await closeAllDisabled(f),false);
  }finally{await f.dispose();bridge.dispose();}
 });
 test('manual selection outranks later success in a slow multi-file import',async()=>{
@@ -1608,7 +1627,7 @@ test('manual selection outranks later success in a slow multi-file import',async
   await act(async()=>{previous.focus();previous.click();});
   await act(async()=>new Promise(resolve=>setTimeout(resolve,480)));
   assert.deepEqual([...f.container.querySelectorAll('.source-select')].map(n=>n.dataset.documentId),['b','a','old']);
-  assert.equal(previous.getAttribute('aria-pressed'),'true');assert.ok(document.activeElement===previous);
+  assert.equal(previous.getAttribute('aria-selected'),'true');assert.ok(document.activeElement===previous);
  }finally{await f.dispose();}
 });
 test('native and local Close all share one unsaved list, preserving draft and HTML if native commit fails',async()=>{
@@ -1628,12 +1647,11 @@ test('native and local Close all share one unsaved list, preserving draft and HT
   await act(async()=>f.button('Paste text').click());
   const field=f.container.querySelector('textarea');
   await act(async()=>{Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set.call(field,'draft');field.dispatchEvent(new window.Event('input',{bubbles:true}));});
-  const close=f.container.querySelector('aside.sources [aria-label="Close all files"]');
-  await act(async()=>close.click());
+  await closeAllFiles(f);
   assert.match(f.container.querySelector('dialog[open]').textContent,/Brief.htm \(fragment.html\)/);
   await act(async()=>f.button('Keep files open').click());
   assert.equal(f.container.querySelectorAll('.source-select').length,3);
-  await act(async()=>close.click());await act(async()=>f.button('Discard changes and close all').click());
+  await closeAllFiles(f);await act(async()=>f.button('Discard changes and close all').click());
   assert.equal(f.container.querySelectorAll('.source-select').length,2);
   assert.equal(f.container.querySelector('textarea').value,'draft');
   assert.deepEqual(sent.find(m=>m.type==='html-workspace-close-all-commit').approved,['native-edit-1']);
@@ -1658,21 +1676,73 @@ test('formatted captures keep the same editable structure from Read and the empt
  }finally{await f.dispose();}
 });
 
-test('Show file list checkbox controls the entire panel across modes',async()=>{
+test('one file strip controls the workspace across workflow modes',async()=>{
  const f=await notificationAppFixture([notificationDoc('panel')],async()=>({}));
- try {
-  const toggle=f.container.querySelector('.main-nav input[type=checkbox]');
-  assert.ok(toggle,'file visibility checkbox in workflow navigation');
-  assert.equal(toggle.labels[0].textContent.trim(),'Show file list');
-  const panel=document.getElementById(toggle.getAttribute('aria-controls'));
-  assert.ok(toggle.checked && !panel.hidden);
-  await act(async()=>toggle.click());
-  assert.ok(!toggle.checked && panel.hidden);
-  await act(async()=>f.button('Organize').click());
-  await act(async()=>f.button('Read').click());
-  assert.ok(!toggle.checked && panel.hidden);
-  await act(async()=>toggle.click());
-  assert.ok(toggle.checked && !panel.hidden);
-  assert.equal(panel.querySelector('.source-select[aria-pressed=true]').dataset.documentId,'panel');
- } finally {await f.dispose();}
+ try{
+  const strip=f.container.querySelector('[role=tablist][aria-label="Open files"]');
+  assert.ok(strip,'all files share one tab list');
+  assert.equal(f.container.querySelector('.main-nav input[type=checkbox]'),null);
+  const reader=f.container.querySelector('.reader-pages');
+  await act(async()=>f.container.querySelector('[aria-label="Enter focus view"]').click());
+  assert.ok(strip.closest('[hidden]'));
+  assert.equal(f.container.querySelector('.reader-pages'),reader);
+  await act(async()=>f.container.querySelector('[aria-label="Exit focus view"]').click());
+  assert.equal(strip.closest('[hidden]'),null);
+  for(const mode of ['Read','Organize','Edit / Fill','Tools']){
+   await act(async()=>f.button(mode).click());
+   const tab=strip.querySelector('[role=tab][aria-selected=true]');
+   assert.equal(tab.dataset.documentId,'panel');
+   const panel=document.getElementById(tab.getAttribute('aria-controls'));
+   assert.equal(panel.getAttribute('aria-labelledby'),tab.id);
+   assert.equal(f.container.querySelectorAll('[role=tablist][aria-label="Open files"]').length,1);
+  }
+ }finally{await f.dispose();}
+});
+
+test('closing the final PDF returns to the remaining pasted draft',async()=>{
+ const f=await notificationAppFixture([notificationDoc('only')],async()=>({}));
+ try{
+  await act(async()=>f.button('Paste text').click());
+  await act(async()=>f.container.querySelector('[data-document-id="only"]').click());
+  await closeFile(f,'only.pdf');
+  assert.equal(f.container.querySelector('[role=tab][aria-selected=true]')?.getAttribute('aria-label'),'Pasted text');
+  assert.ok(f.container.querySelector('textarea[aria-label="Pasted text source"]'));
+ }finally{await f.dispose();}
+});
+
+test('the native HTML surface hides under Files and returns on dismissal',async()=>{
+ const bridge=attachmentBridge(),layouts=[];
+ const native=window.chrome.webview,send=native.postMessage;
+ native.postMessage=raw=>{const message=JSON.parse(raw);if(message.type==='html-workspace-layout')layouts.push(message);send(raw);};
+ const rect=window.HTMLElement.prototype.getBoundingClientRect;
+ window.HTMLElement.prototype.getBoundingClientRect=function(){
+  return this.matches('.html-workspace-pane')?{left:0,top:120,right:640,bottom:480}:rect.call(this);
+ };
+ const f=await notificationAppFixture([],async()=>({}));
+ try{
+  await act(async()=>bridge.show([{id:'form',name:'form.html'}],'form'));
+  assert.equal(layouts.at(-1).width,640);
+  await act(async()=>f.container.querySelector('[aria-label="Files"]').click());
+  assert.equal(layouts.at(-1).width,0);
+  await act(async()=>document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})));
+  assert.equal(layouts.at(-1).width,640);
+  assert.equal(f.container.querySelector('[role=tab][aria-selected=true]').dataset.documentId,'form');
+ }finally{await f.dispose();window.HTMLElement.prototype.getBoundingClientRect=rect;bridge.dispose();}
+});
+
+test('new text draft waits for the connection on startup',async()=>{
+ globalThis.localStorage=window.localStorage;
+ let connect;
+ globalThis.studioApi=path=>path==='/config'?new Promise(resolve=>{connect=resolve;}):Promise.resolve({});
+ const container=document.createElement('div');document.body.append(container);
+ const root=createRoot(container);
+ try{
+  await act(async()=>root.render(React.createElement(App)));
+  const draftButton=container.querySelector('[aria-label="New text draft"]');
+  assert.equal(draftButton.disabled,true);
+  await act(async()=>draftButton.click());assert.equal(container.querySelector('[role=tab]'),null);
+  await act(async()=>connect({version:'0.1.115',profiles:[],documents:[],maxOpenDocuments:100}));
+  assert.equal(draftButton.disabled,false);
+  await act(async()=>draftButton.click());assert.equal(container.querySelector('[role=tab]').textContent,'Pasted text');
+ }finally{await act(async()=>root.unmount());container.remove();}
 });

@@ -44,7 +44,7 @@ with sync_playwright() as runtime:
     page.reload()
     expect(page.get_by_role("button", name="Add files", exact=True)).to_be_enabled()
     page.locator('input[type="file"]').first.set_input_files(source)
-    page.locator('.source.active').filter(has_text="team-handbook.pdf").wait_for()
+    page.get_by_role('tab', name='team-handbook.pdf', selected=True).wait_for()
     page.locator('.reader .pdf-page canvas').first.wait_for()
     page.wait_for_timeout(700)
     while page.locator('.toast-dismiss').count():

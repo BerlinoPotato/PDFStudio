@@ -10,9 +10,13 @@ Include the implementation steps and a concrete verification check for each chan
 
 Wait for my explicit approval of the design before changing the product. Once I approve, carry out the authorized work, test the affected behavior, and report what was delivered, where to find it and any remaining limits. Ask again when the scope materially changes. Follow the project's existing safety, release and delivery rules.
 
+## Avoid bold edges in UI design
+
+Never use bold edges as decoration or to indicate selection or emphasis. This includes thick outlines, accent stripes along a single edge, and inset shadows that imitate a heavy border. Apply this to prototypes and shipped interfaces across all projects. Use a subtle surface or text-color change for selection, and a quiet one-pixel divider where a boundary helps. Keep keyboard focus clearly visible and respect system high-contrast settings.
+
 ## Short prompt for a new conversation
 
-Before implementing, show me the plan and design in one offline HTML file. Let me try the change on a realistic example, include implementation steps and checks, and revise the same page until I approve. After approval, implement, verify and deliver within the agreed scope.
+Before implementing, show me the plan and design in one offline HTML file. Let me try the change on a realistic example, include implementation steps and checks, and revise the same page until I approve. After approval, implement, verify and deliver within the agreed scope. Never use bold decorative or selected-state edges. Use quiet surfaces and fine dividers, and keep keyboard focus visible.
 
 ## Where to use it
 
