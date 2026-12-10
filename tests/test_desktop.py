@@ -165,3 +165,22 @@ def test_native_quit_error_clears_approval():
     with pytest.raises(RuntimeError, match="Renderer unavailable"):
         desktop.quit()
     assert not desktop.approved.is_set()
+
+def test_last_window_uses_current_profile_before_parking_or_requesting_quit(tmp_path):
+    import json
+    from pdfstudio.preferences import Preferences
+
+    preferences = Preferences(tmp_path)
+    window = FakeWindow()
+    window.events.last_window_close = Event()
+    parked = []
+    window.park_if_last = lambda: parked.append(True) or True
+    view = SimpleNamespace(settings={}, create_window=lambda *_args, **_kwargs: window)
+    preferences.path.write_text(json.dumps({"keepReadyInTray": False}))
+    DesktopHost(SimpleNamespace(extensions={"preferences": preferences}), "http://127.0.0.1", view)
+    assert hasattr(window.events.last_window_close, "callback")
+    window.events.last_window_close.callback()
+    assert window.evaluated.wait(2) and not parked and not window.destroyed
+    preferences.path.write_text(json.dumps({"keepReadyInTray": True}))
+    window.events.last_window_close.callback()
+    assert parked == [True] and not window.destroyed

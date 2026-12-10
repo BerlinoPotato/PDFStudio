@@ -15,7 +15,17 @@ from pdfstudio.desktop import DesktopWindows
 from pdfstudio.native_host import NativeRuntime
 from pdfstudio.window_transfer import create_transfer
 
-root = Path('build/native-host-integration').resolve()
+def click_dialog_action(window, label):
+    selector = ("Array.from(document.querySelectorAll('dialog[open] button'))"
+                ".find(button => button.textContent.trim() === " + json.dumps(label) + ")")
+    deadline = time.monotonic() + 5
+    while not window.evaluate_js("Boolean(" + selector + ")"):
+        assert time.monotonic() < deadline, f'{label} was unavailable in the quit dialog'
+        time.sleep(.05)
+    window.evaluate_js(selector + ".click()")
+
+
+root = (Path('build/native-host-integration') / str(time.time_ns())).resolve()
 app = create_app(root)
 with fitz.open() as pdf:
     pdf.new_page().insert_text((40, 60), 'Native host verification')
@@ -33,6 +43,7 @@ try:
     result['firstPageMs'] = round((time.perf_counter() - started) * 1000)
     assert host.window.evaluate_js('Boolean(window.__pdfStudioReady)') is True
     assert host.window.evaluate_js("document.querySelector('.source-select').textContent.includes('Synthetic native test')") is True
+    assert host.window.evaluate_js('window.pdfStudioTrayAvailable') is True
     host.window.evaluate_js('window.__trayVerification = "retained"')
     host.window.close()
     assert host.window.events.parked.ready.wait(5), 'Last window did not move to tray'
@@ -76,13 +87,26 @@ try:
     assert second.window.events.first_page.ready.wait(30), 'Additional PDF did not render'
     result['additionalFirstPageMs'] = round((time.perf_counter() - opened) * 1000)
     assert second.window.native_pid == host.window.native_pid
-    app.extensions['preferences'].update({'confirmQuit': False})
+    app.extensions['preferences'].update({'keepReadyInTray': False})
     host.window.close()
+    click_dialog_action(host.window, 'Quit PDF Studio')
     assert host.window.events.closed.ready.wait(5)
     assert second.window.evaluate_js("document.querySelector('.source-select').textContent.includes('Synthetic native test')") is True
     result['independentWindowAfterOriginalClose'] = True
-    second.app.extensions['preferences'].update({'confirmQuit': False})
+    second.window.close()
+    click_dialog_action(second.window, 'Keep working')
+    assert not second.window.events.closed.is_set()
+    assert second.window.evaluate_js("document.querySelector('.source-select').textContent.includes('Synthetic native test')")
+    result['lastCloseUsesOtherWindowsChoiceAndCanCancel'] = True
+    second.app.extensions['preferences'].update({'keepReadyInTray': True})
+    second.window.close()
+    assert second.window.events.parked.ready.wait(5)
     second.window.request_exit()
+    click_dialog_action(second.window, 'Keep working')
+    assert not second.window.events.closed.is_set()
+    second.app.extensions['preferences'].update({'keepReadyInTray': False})
+    second.window.close()
+    click_dialog_action(second.window, 'Quit PDF Studio')
     assert second.window.events.closed.ready.wait(5)
     runtime.process.wait(timeout=10)
     runtime.listener.join(timeout=10)

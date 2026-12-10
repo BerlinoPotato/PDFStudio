@@ -33,7 +33,7 @@ command += ["--hidden-import", "webview.platforms.winforms", "--hidden-import", 
 command += ["--icon", str(root / "web/dist/branding/pdfstudio.ico")]
 from PyInstaller.utils.win32.versioninfo import VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct
 numbers = tuple(map(int, __version__.split("."))) + (0,)
-info = VSVersionInfo(ffi=FixedFileInfo(filevers=numbers, prodvers=numbers, mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)), kids=[StringFileInfo([StringTable("040904B0", [StringStruct(key, value) for key, value in {"FileDescription": "PDF Studio", "FileVersion": __version__, "InternalName": "PDFStudio", "OriginalFilename": "PDFStudio.exe", "ProductName": "PDF Studio", "ProductVersion": __version__}.items()])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])])
+info = VSVersionInfo(ffi=FixedFileInfo(filevers=numbers, prodvers=numbers, mask=0x3f, flags=0, OS=0x40004, fileType=1, subtype=0, date=(0, 0)), kids=[StringFileInfo([StringTable("040904B0", [StringStruct(key, value) for key, value in {"FileDescription": "PDF Studio Engine", "FileVersion": __version__, "InternalName": "PDFStudioEngine", "OriginalFilename": "PDFStudioEngine.exe", "ProductName": "PDF Studio", "ProductVersion": __version__}.items()])]), VarFileInfo([VarStruct("Translation", [1033, 1200])])])
 version_file = root / "build/windows-version-info.txt"
 version_file.parent.mkdir(parents=True, exist_ok=True)
 version_file.write_text(str(info), encoding="utf-8")

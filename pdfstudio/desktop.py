@@ -22,6 +22,10 @@ class DesktopHost:
         self.window.events.closing += self.closing
         if self.window.events.closing.is_set():
             self.closing()
+        if hasattr(self.window.events, 'last_window_close'):
+            self.window.events.last_window_close += self.last_window_close
+            if self.window.events.last_window_close.is_set():
+                self.last_window_close()
         if hasattr(self.window.events, 'minimized'):
             self.window.events.minimized += lambda: setattr(self, 'minimized', True)
             self.window.events.restored += lambda: setattr(self, 'minimized', False)
@@ -51,6 +55,13 @@ class DesktopHost:
         except Exception:
             # The queued paths remain available to the interface's next poll.
             pass
+
+    def last_window_close(self):
+        preferences = self.app.extensions['preferences'].read()
+        if preferences['keepReadyInTray']:
+            self.window.park_if_last()
+        else:
+            self.closing()
 
     def closing(self):
         if self.approved.is_set():

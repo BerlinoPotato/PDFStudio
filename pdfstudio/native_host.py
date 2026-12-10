@@ -65,7 +65,7 @@ class NativeWindow:
         self.id = uuid.uuid4().hex
         self.url = url
         self.options = options
-        self.events = SimpleNamespace(**{name: Event() for name in ('closing', 'closed', 'loaded', 'shown', 'first_page', 'parked', 'suspended', 'resumed', 'resumed_frame', 'minimized', 'maximized', 'restored')})
+        self.events = SimpleNamespace(**{name: Event() for name in ('closing', 'last_window_close', 'closed', 'loaded', 'shown', 'first_page', 'parked', 'suspended', 'resumed', 'resumed_frame', 'minimized', 'maximized', 'restored')})
 
     @property
     def native_pid(self):
@@ -94,6 +94,9 @@ class NativeWindow:
 
     def close(self):
         return self.runtime.call(self.id, 'close')
+
+    def park_if_last(self):
+        return self.runtime.call(self.id, 'park-if-last')
 
     def request_exit(self):
         return self.runtime.call(self.id, 'request-exit')

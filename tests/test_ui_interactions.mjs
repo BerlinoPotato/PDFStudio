@@ -865,6 +865,7 @@ test('Settings restores reminders separately and restores the browser close warn
  const f=await notificationAppFixture([notificationDoc('settings')],async(path,body)=>{if(path==='/preferences'){Object.assign(preferences,body);return {...preferences};}return {};},preferences);
  try{
   await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  assert.equal(f.container.textContent.includes('Keep PDF Studio ready in the tray'),false);
   const checks=[...f.container.querySelectorAll('.confirmation-settings input')];assert.deepEqual(checks.map(check=>check.checked),[false,false,false]);
   await act(async()=>checks[0].click());assert.deepEqual(preferences,{confirmQuit:true,confirmCloseDocument:false,confirmRefreshPdf:false});
   await act(async()=>f.button('Restore all reminders').click());assert.ok(Object.values(preferences).every(Boolean));
@@ -872,6 +873,31 @@ test('Settings restores reminders separately and restores the browser close warn
   const warning=new window.Event('beforeunload',{cancelable:true});window.dispatchEvent(warning);assert.equal(warning.defaultPrevented,true);
   await act(async()=>window.dispatchEvent(new window.Event('pdfstudio:close-request')));assert.ok(f.container.querySelector('dialog[open]'));
  }finally{await f.dispose();}
+});
+
+test('desktop Settings saves quick reopening separately and reflects changes made in another window',async()=>{
+ const preferences={confirmQuit:false,confirmCloseDocument:true,confirmRefreshPdf:true,keepReadyInTray:true};
+ const handle=async(path,body)=>{
+  if(path==='/preferences'){if(body)Object.assign(preferences,body);return {...preferences};}
+  return {};
+ };
+ window.pdfStudioTrayAvailable=true;
+ const f=await notificationAppFixture([],handle,preferences);
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  const toggle=[...f.container.querySelectorAll('label')].find(label=>label.textContent.includes('Keep PDF Studio ready in the tray'))?.querySelector('input');
+  assert.ok(toggle,'desktop Settings includes the quick-reopen checkbox');
+  assert.equal(toggle.checked,true);
+  await act(async()=>toggle.click());
+  assert.equal(preferences.keepReadyInTray,false);
+  assert.equal(preferences.confirmQuit,false);
+  await act(async()=>f.button('Restore all reminders').click());
+  assert.equal(preferences.confirmQuit,true);
+  assert.equal(preferences.keepReadyInTray,false);
+  preferences.keepReadyInTray=true;
+  await act(async()=>window.dispatchEvent(new window.Event('focus')));
+  assert.equal(toggle.checked,true);
+ }finally{delete window.pdfStudioTrayAvailable;await f.dispose();}
 });
 
 test('discarding document edits has a separate opt-in remembered choice',async()=>{

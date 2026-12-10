@@ -156,6 +156,10 @@ def create_app(data_dir: Path | None = None, *, testing=False):
             launch_transfer(workspace, key)
         return jsonify(opened=True)
 
+    @app.get("/api/preferences")
+    def current_preferences():
+        return jsonify(preferences.read())
+
     @app.post("/api/preferences")
     def save_preferences():
         return jsonify(preferences.update(request.get_json()))

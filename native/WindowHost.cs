@@ -219,6 +219,7 @@ internal static class WindowHost
                 if (action == "destroy") result = await form.DestroyAfterConfirmation();
                 else if (action == "show") { form.Reveal(); }
                 else if (action == "close") { form.Close(); }
+                else if (action == "park-if-last") { form.ParkIfLast(); }
                 else if (action == "request-exit") { form.RequestExit(); }
                 else if (action == "navigate") { form.Navigate(WindowHost.Text(command, "url")); }
                 else if (action == "restore") { form.WindowState = FormWindowState.Normal; }
@@ -288,6 +289,7 @@ internal static class WindowHost
         public bool Approved;
         public bool Parked;
         bool ExplicitExit;
+        bool ParkPending;
         DateTime quitApprovalUntil;
         readonly System.Windows.Forms.Timer quitApprovalTimer = new System.Windows.Forms.Timer { Interval=8000 };
         readonly HtmlWorkspace workspace;
@@ -335,7 +337,8 @@ internal static class WindowHost
             FormClosing += (sender, args) => {
                 if (Approved) return;
                 args.Cancel = true;
-                if (!ExplicitExit && args.CloseReason == CloseReason.UserClosing && Windows.Count == 1) Park();
+                ParkPending = !ExplicitExit && args.CloseReason == CloseReason.UserClosing && Windows.Count == 1;
+                if (ParkPending) Event(Id, "last-window-close");
                 else Event(Id, "closing");
             };
             FormClosed += (sender, args) => {
@@ -382,6 +385,14 @@ internal static class WindowHost
             return true;
         }
 
+        public void ParkIfLast()
+        {
+            if (!ParkPending) return;
+            ParkPending = false;
+            if (Windows.Count == 1) Park();
+            else Event(Id, "closing");
+        }
+
         async void Park()
         {
             workspace.Park();
@@ -404,6 +415,7 @@ internal static class WindowHost
         }
         public void Reveal()
         {
+            ParkPending = false;
             Parked = false;
             if (Browser.CoreWebView2 != null) Browser.CoreWebView2.Resume();
             Browser.Visible = true;
@@ -440,7 +452,7 @@ internal static class WindowHost
             PendingUrl = url;
             try {
                 await Browser.EnsureCoreWebView2Async(null);
-                await Browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.addEventListener('pdfstudio:first-page',()=>window.chrome.webview.postMessage('pdfstudio:first-page')); ");
+                await Browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("if(window === top && location.protocol === 'http:' && location.hostname === '127.0.0.1') window.pdfStudioTrayAvailable = true; window.addEventListener('pdfstudio:first-page',()=>window.chrome.webview.postMessage('pdfstudio:first-page')); ");
                 Browser.WebMessageReceived += async (sender, args) => {
                     try {
                         if (!IsStudioPage(args.Source) || !IsStudioPage(Browser.CoreWebView2.Source)) return;

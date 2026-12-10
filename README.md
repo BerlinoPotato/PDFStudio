@@ -12,6 +12,10 @@ PDF Studio opens in its own Windows desktop window with a local Python processin
 fonts, OCR models and Office conversion stay on the device. It has no PLAR runtime
 dependency and does not upload documents to a service.
 
+## Closing the last window
+
+**Settings > Closing the last window** controls quick reopening on Windows. The checkbox starts checked. Closing the last window keeps the session ready in the system tray. Open **PDF Studio** from the tray to return to the same workspace. Clear the checkbox to use the normal quit flow when closing the last window. **Exit PDF Studio** in the tray always starts the quit flow. In Task Manager, the desktop window is **PDF Studio** and the local document processor is **PDF Studio Engine**.
+
 ## Clipboard images and Windows updates
 
 Right-click the tab for a pasted image and choose **Save image as PNG** to save one image.
@@ -36,13 +40,13 @@ Saved documents and captures stay in their folders.
 ## Start on this development computer
 
 For installation on another Windows x64 computer, copy only
-**dist\installers\PDFStudio-Setup-0.1.118.exe** and run it. The setup wizard
+**dist\installers\PDFStudio-Setup-0.1.119.exe** and run it. The setup wizard
 installs the complete application and creates a Start menu shortcut, with an
 optional Desktop shortcut. You can keep the setup EXE in `bApps`; it does not
 need any adjacent files. The application files are created in the chosen
 installation folder automatically. Launch the installed shortcut afterward.
 
-Double-click **dist\standalone-0.1.118\PDFStudio\PDFStudio.exe** to use this change set's
+Double-click **dist\standalone-0.1.119\PDFStudio\PDFStudio.exe** to use this change set's
 self-contained Windows build. Keep its adjacent runtime files together. It opens
 its own desktop window; document processing runs in the bundled local process.
 Use the **PDF Studio (browser)** Start menu shortcut, or `PDFStudio.exe --browser`,
@@ -739,7 +743,7 @@ flow. The first page includes the initial configuration and preloads reader code
 when a document is opening. Additional windows share the native host but retain
 their independent document workspaces.
 Document processing, clipboard imports and exports remain local. Browser storage
-uses a temporary InPrivate profile. Closing the last window keeps the workspace,
+uses a temporary InPrivate profile. By default, closing the last window keeps the workspace,
 including unsaved edits, ready in the system tray and suspends its renderer.
 Double-click another PDF or choose **Open PDF Studio** in the tray to return.
 **Exit PDF Studio** in the tray, or the app's Quit button, fully closes it using
