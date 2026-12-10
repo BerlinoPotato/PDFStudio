@@ -16,7 +16,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output-dir", type=Path, default=root / "dist")
 parser.add_argument("--reuse-runtime-from", type=Path, help="Reuse unchanged runtime files from an existing bundle for a development update")
 args = parser.parse_args()
-missing_modules = [name for name in ("webview", "pythonnet", "clr_loader", "markdown") if importlib.util.find_spec(name) is None]
+missing_modules = [name for name in ("webview", "pythonnet", "clr_loader", "markdown", "msal") if importlib.util.find_spec(name) is None]
 if missing_modules:
     raise SystemExit("Desktop build dependencies are missing from this Python environment: " + ", ".join(missing_modules) + ". Install requirements-dev.txt or use the prepared desktop build environment.")
 bundle = args.output_dir.resolve() / "PDFStudio"
@@ -27,6 +27,7 @@ if missing:
     raise SystemExit("Prepare the UI and offline assets first. Missing: " + ", ".join(missing))
 command = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onedir", "--windowed", "--name", "PDFStudio", "--collect-all", "pymupdf"]
 command += ["--collect-all", "webview", "--collect-all", "pythonnet", "--collect-all", "clr_loader"]
+command += ["--collect-all", "msal"]
 command += ["--collect-all", "markdown", "--hidden-import", "PIL._imaging"]
 command += ["--hidden-import", "webview.platforms.winforms", "--hidden-import", "webview.platforms.edgechromium", "--hidden-import", "webview.platforms.win32"]
 command += ["--icon", str(root / "web/dist/branding/pdfstudio.ico")]
@@ -74,6 +75,8 @@ print("Office runtime payload:", runtime_report)
 for name in ('PDFStudio.exe', 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll', 'WebView2Loader.dll'):
     shutil.copy2(root / 'vendor/native-host' / name, bundle / name)
 shutil.copy2(root / "README.md", bundle / "README.md")
+(bundle / "docs").mkdir(exist_ok=True)
+shutil.copy2(root / "docs/sharepoint-release-folder.md", bundle / "docs")
 for name in ("assets-manifest.json", "libreoffice-runtime.json", "prerequisites/vc-redist.json", "prerequisites/webview2.json"):
     source = root / "vendor" / name
     target = bundle / "_internal/vendor" / name

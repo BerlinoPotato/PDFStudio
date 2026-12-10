@@ -4,5 +4,6 @@ Pillow==12.3.0
 openpyxl==3.1.5
 pypdf==6.14.2
 Markdown==3.11.2
+msal==1.40.0
 pywebview==6.2.1; sys_platform == "win32"
 pythonnet==3.2.1; sys_platform == "win32"

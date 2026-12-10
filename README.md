@@ -19,10 +19,16 @@ To save every image you paste, open **Paste folder settings** from that menu or 
 Check **Save pasted images to folder** and choose a destination. **Open folder** opens it in Explorer.
 Studio remembers the destination and starts each new window with automatic capture turned off.
 
-Under **Settings > Updates**, **Check for updates** checks the selected release folder for the
-latest signed stable release. Choose **Install update** and confirm in Windows to run setup.
-Your existing window stays open. New launches use the updated version. To distribute updates,
-keep the current installer and its matching signed `stable-release.json` together in the release folder.
+Under **Settings > Updates**, select **PDF STUDIO - Updates (SharePoint)** or a local
+release folder, then **Check for updates**. TAL IT configures the Microsoft application
+and the release folder once per deployment. Microsoft handles work-account sign-in.
+If access is denied, the current version stays available. For a newer version, choose
+**Install update**. Studio stages the installer locally, verifies its signed checksum
+and asks for confirmation. New launches use the installed version.
+
+The release publisher uploads the versioned installer first, then its matching signed
+`stable-release.json`. See [TAL SharePoint setup](docs/sharepoint-release-folder.md)
+for the four deployment settings and the first live check.
 
 To remove PDF Studio, search Windows for **PDF Studio**, right-click it, and choose **Uninstall**.
 Saved documents and captures stay in their folders.
@@ -30,13 +36,13 @@ Saved documents and captures stay in their folders.
 ## Start on this development computer
 
 For installation on another Windows x64 computer, copy only
-**dist\installers\PDFStudio-Setup-0.1.117.exe** and run it. The setup wizard
+**dist\installers\PDFStudio-Setup-0.1.118.exe** and run it. The setup wizard
 installs the complete application and creates a Start menu shortcut, with an
 optional Desktop shortcut. You can keep the setup EXE in `bApps`; it does not
 need any adjacent files. The application files are created in the chosen
 installation folder automatically. Launch the installed shortcut afterward.
 
-Double-click **dist\standalone-0.1.117\PDFStudio\PDFStudio.exe** to use this change set's
+Double-click **dist\standalone-0.1.118\PDFStudio\PDFStudio.exe** to use this change set's
 self-contained Windows build. Keep its adjacent runtime files together. It opens
 its own desktop window; document processing runs in the bundled local process.
 Use the **PDF Studio (browser)** Start menu shortcut, or `PDFStudio.exe --browser`,

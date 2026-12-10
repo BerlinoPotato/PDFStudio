@@ -151,3 +151,69 @@ def test_publisher_signs_valid_catalog_with_an_isolated_test_key(feed, monkeypat
         updates.powershell_json(provider + release_feed.OPEN_EXISTING +
                                 "$r.PersistKeyInCsp=$false;$r.Clear();'true'", {})
 
+
+def test_sharepoint_preserves_old_explicit_folder_and_new_default(feed, monkeypatch):
+    from pdfstudio import updates
+    app, client, folder = feed
+    monkeypatch.delenv("PDFSTUDIO_RELEASE_FOLDER")
+    monkeypatch.setattr(updates.sharepoint_feed, "configuration_available", lambda: True)
+    assert client.get("/api/updates").json["source"] == "sharepoint"
+    # Existing releases stored an explicitly chosen local folder as a JSON string.
+    settings = folder.parent / "data" / "release-folder.json"
+    settings.write_text(json.dumps(str(folder)), encoding="utf-8")
+    assert client.get("/api/updates").json["source"] == "local"
+    result = client.post("/api/updates/source", json={"source":"sharepoint"}).json
+    assert result["source"] == "sharepoint" and result["folder"] == str(folder)
+    restarted = create_app(settings.parent, testing=True)
+    second = restarted.test_client()
+    second.environ_base["HTTP_X_STUDIO_TOKEN"] = restarted.config["STUDIO_TOKEN"]
+    assert second.get("/api/updates").json["source"] == "sharepoint"
+    assert second.post("/api/updates/source", json={"source":"local"}).json["folder"] == str(folder)
+    assert second.post("/api/updates/source", json={"source":"unknown"}).status_code == 400
+
+
+def test_remote_catalog_then_verified_staging_with_confirmation(feed, monkeypatch):
+    from pdfstudio import updates
+    app, client, folder = feed
+    release = manifest(folder,"7.0.001")
+    monkeypatch.setattr(updates,"PUBLIC_KEY",sign_fixture(folder,release))
+    provider = updates.sharepoint_feed
+    monkeypatch.setattr(provider,"configuration_available",lambda: True)
+    monkeypatch.setattr(provider,"source_identity",lambda: "TAL/test-drive/test-folder")
+    monkeypatch.setattr(provider,"read_catalog",lambda:(folder / "stable-release.json").read_bytes())
+    downloads = []
+    def download(name,dest):
+        downloads.append(name)
+        dest.write_bytes((folder / name).read_bytes())
+    monkeypatch.setattr(provider,"download_installer",download)
+    client.post("/api/updates/source",json={"source":"sharepoint"})
+    offer = client.post("/api/updates/check",json={}).json["offer"]
+    assert not downloads
+    client.post("/api/updates/source",json={"source":"local"})
+    assert client.post("/api/updates/install",json={"offer":offer}).status_code == 400
+    client.post("/api/updates/source",json={"source":"sharepoint"})
+    calls=[]
+    monkeypatch.setattr(updates,"confirm_install",lambda version:calls.append(version) or False)
+    assert client.post("/api/updates/install",json={"offer":offer}).json["status"]=="canceled"
+    assert calls==[release["version"]] and downloads==[release["installer"]]
+    (folder / release["installer"]).write_bytes(b"incomplete")
+    assert client.post("/api/updates/install",json={"offer":offer}).status_code == 400
+    assert len(calls)==1
+    monkeypatch.setattr(provider,"source_identity",lambda:"different folder")
+    assert client.post("/api/updates/install",json={"offer":offer}).status_code == 400
+    assert len(downloads)==2
+
+def test_denied_remote_check_keeps_current_version_available(feed, monkeypatch):
+    from pdfstudio import updates
+    _, client, _ = feed
+    monkeypatch.setattr(updates.sharepoint_feed, "configuration_available", lambda: True)
+    monkeypatch.setattr(updates.sharepoint_feed, "source_identity", lambda: "TAL")
+    def denied():
+        raise ValueError("Access was denied.")
+    monkeypatch.setattr(updates.sharepoint_feed, "read_catalog", denied)
+    client.post("/api/updates/source", json={"source":"sharepoint"})
+    response = client.post("/api/updates/check", json={})
+    assert response.status_code == 400
+    assert "Could not check for updates" in response.json["error"]
+    assert "Access was denied" in response.json["error"]
+    assert updates.__version__ in response.json["error"]

@@ -1895,3 +1895,52 @@ test('Edit / Fill captures pasted assets and keeps their selected folder visible
   assert.equal(placed.length,3);assert.equal(saved.length,2);
  }finally{await f.dispose();delete globalThis.testEditorHandle;}
 });
+test('SharePoint settings show setup guidance and retain the saved local release folder',async()=>{
+ const settings={folder:'C:/Releases',currentVersion:'0.1.117',nativeChooser:true,source:'sharepoint',sharepointConfigured:false};
+ const f=await notificationAppFixture([],async(path,body)=>{
+  if(path==='/updates')return settings;
+  if(path==='/updates/source'&&body.source==='local')return {...settings,source:'local'};
+  return {};
+ });
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  const panel=f.container.querySelector('section[aria-label="Updates"]');
+  assert.equal(f.button('Check for updates').disabled,true);
+  assert.match(panel.textContent,/contact.*IT/i);
+  assert.doesNotMatch(panel.textContent,/C:\/Releases/);
+  const source=panel.querySelector('select');
+  assert.equal(source.value,'sharepoint');
+  await act(async()=>{source.value='local';source.dispatchEvent(new window.Event('change',{bubbles:true}));});
+  assert.match(panel.textContent,/C:\/Releases/);
+  assert.equal(f.button('Check for updates').disabled,false);
+ }finally{await f.dispose();}
+});
+
+test('SharePoint settings check without a local folder and clear the offer after switching sources',async()=>{
+ const settings={folder:'',currentVersion:'0.1.117',nativeChooser:true,source:'sharepoint',sharepointConfigured:true};
+ let checks=0;
+ const f=await notificationAppFixture([],async(path,body)=>{
+  if(path==='/updates')return settings;
+  if(path==='/updates/source'&&body.source==='local')return {...settings,source:'local'};
+  if(path==='/updates/check'){
+   if(++checks===1)throw Error('Microsoft sign-in canceled.');
+   return {status:'available',version:'0.1.118',offer:'sharepoint-offer'};
+  }
+  if(path==='/updates/install'&&body.offer==='sharepoint-offer')return {status:'canceled'};
+  return {};
+ });
+ try{
+  await act(async()=>f.container.querySelector('[aria-label="Settings"]').click());
+  const panel=f.container.querySelector('section[aria-label="Updates"]');
+  await act(async()=>f.button('Check for updates').click());
+  assert.match(panel.textContent,/Microsoft sign-in canceled/);
+  await act(async()=>f.button('Check for updates').click());
+  assert.match(panel.textContent,/0\.1\.118 is available/);
+  await act(async()=>f.button('Install update…').click());
+  assert.match(panel.textContent,/Installation canceled/);
+  const source=panel.querySelector('select');
+  await act(async()=>{source.value='local';source.dispatchEvent(new window.Event('change',{bubbles:true}));});
+  assert.doesNotMatch(panel.textContent,/Install update|Installation canceled/);
+  assert.equal(f.button('Check for updates').disabled,true);
+ }finally{await f.dispose();}
+});

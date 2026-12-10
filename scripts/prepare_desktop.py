@@ -54,7 +54,8 @@ def main():
     manifest.write_text(json.dumps(descriptor, indent=2) + "\n", encoding="utf-8")
     notices = ROOT / "vendor/licenses/desktop-python"
     notices.mkdir(parents=True, exist_ok=True)
-    for name in ("pywebview", "pythonnet", "clr_loader", "bottle", "proxy_tools", "cffi", "pycparser", "typing_extensions"):
+    for name in ("pywebview", "pythonnet", "clr_loader", "bottle", "proxy_tools", "cffi", "pycparser", "typing_extensions",
+                 "msal", "requests", "PyJWT", "cryptography", "certifi", "charset_normalizer", "idna", "urllib3"):
         distribution = metadata.distribution(name)
         licenses = [file for file in distribution.files or []
                     if any(part.lower().startswith(("license", "copying", "notice")) for part in file.parts)]
